@@ -16,6 +16,25 @@ describe("POST /api/verdict", () => {
     const res = await app.request("/api/verdict", { method: "POST", body: "nope" });
     expect(res.status).toBe(400);
   });
+  it("returns wouldSettle for a straddling case", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deadline: "2026-12-03T08:00:00Z",
+        observations: [{ id: "e", kind: "server_receipt", at: "2026-12-03T07:59:00Z", skewSeconds: 120 }],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.verdict).toBe("INCONCLUSIVE");
+    expect(body.wouldSettle).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ proves: "ON_TIME", via: "tighten", observationId: "e" }),
+      ]),
+    );
+  });
+
 });
 
 describe("GET /health", () => {

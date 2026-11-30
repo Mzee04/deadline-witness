@@ -10,8 +10,16 @@ export interface Settlement {
   observationId?: string;
   kind?: Observation["kind"];
   at?: string;
-  /** Largest clock-error (seconds) that would still settle the case. */
-  maxSkewSeconds: number;
+  /**
+   * ON_TIME tighten/add: largest clock-error (seconds) that would still settle the case (inclusive).
+   * LATE tighten/add: omitted; see skewMustBeLessThanSeconds.
+   */
+  maxSkewSeconds?: number;
+  /**
+   * LATE only: the clock error must be strictly less than this many seconds
+   * (there is no largest allowed value below the threshold).
+   */
+  skewMustBeLessThanSeconds?: number;
   explanation: string;
 }
 
@@ -37,20 +45,19 @@ const iso = (ms: number) => {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
 
-function othersInterval(all: Observation[], skipId: string) {
-  return intersectAll(all.filter((o) => o.id !== skipId).map(toInterval));
-}
-
 function settlements(obs: Observation[], deadline: number): Settlement[] {
   const out: Settlement[] = [];
+  const current = intersectAll(obs.map(toInterval));
+
   for (const o of obs) {
     const t = Date.parse(o.at);
     if (o.bound === "not_before") continue;
     if (t > deadline) continue;
     const need = (deadline - t) / 1000;
     if (need >= o.skewSeconds) continue;
-    const rest = othersInterval(obs, o.id);
-    if (rest && rest.lo > deadline) continue;
+    const tightened: Observation = { ...o, skewSeconds: need };
+    const win = intersectAll(obs.map((x) => toInterval(x.id === o.id ? tightened : x)));
+    if (!win || win.hi > deadline) continue;
     out.push({
       proves: "ON_TIME",
       via: "tighten",
@@ -59,25 +66,27 @@ function settlements(obs: Observation[], deadline: number): Settlement[] {
       explanation: `If ${o.id} had a clock error of at most ${need} seconds, every allowed instant would fall at or before the deadline.`,
     });
   }
+
   for (const o of obs) {
     const t = Date.parse(o.at);
     if (o.bound === "not_after") continue;
     if (t <= deadline) continue;
-    const need = (t - deadline) / 1000;
-    // LATE is strict: earliest must be after the deadline, so skew < (t - deadline).
-    const maxSkew = (t - deadline - 1) / 1000;
-    if (maxSkew < 0 || maxSkew >= o.skewSeconds) continue;
-    const rest = othersInterval(obs, o.id);
-    if (rest && rest.hi <= deadline) continue;
+    const limit = (t - deadline) / 1000;
+    if (limit <= 0 || limit >= o.skewSeconds) continue;
+    // Any strictly smaller skew proves LATE if it stays consistent with the others.
+    const candidate: Observation = { ...o, skewSeconds: Math.max(0, limit / 2) };
+    const win = intersectAll(obs.map((x) => toInterval(x.id === o.id ? candidate : x)));
+    if (!win || win.lo <= deadline) continue;
     out.push({
       proves: "LATE",
       via: "tighten",
       observationId: o.id,
-      maxSkewSeconds: maxSkew,
-      explanation: `If ${o.id} had a clock error of less than ${need} seconds, every allowed instant would fall after the deadline.`,
+      skewMustBeLessThanSeconds: limit,
+      explanation: `If ${o.id} had a clock error of less than ${limit} seconds, every allowed instant would fall after the deadline.`,
     });
   }
-  if (!out.some((s) => s.proves === "ON_TIME")) {
+
+  if (!out.some((s) => s.proves === "ON_TIME") && current && current.lo <= deadline) {
     out.push({
       proves: "ON_TIME",
       via: "add",
@@ -88,17 +97,24 @@ function settlements(obs: Observation[], deadline: number): Settlement[] {
         "A further receipt at the deadline, with no clock error, would put the latest possible time at the deadline.",
     });
   }
-  if (!out.some((s) => s.proves === "LATE")) {
-    const justAfter = deadline + 1;
-    out.push({
-      proves: "LATE",
-      via: "add",
-      kind: "server_receipt",
-      at: new Date(justAfter).toISOString(),
-      maxSkewSeconds: 0,
-      explanation:
-        "A further receipt 1 ms after the deadline, with no clock error, would put the earliest possible time after the deadline.",
-    });
+
+  if (!out.some((s) => s.proves === "LATE") && current && current.hi > deadline) {
+    // Only propose a representable instant (whole milliseconds) after the deadline
+    // that still lies inside the current window, so applying the hint cannot contradict it.
+    const atMs = Number.isFinite(current.hi)
+      ? Math.floor(current.hi)
+      : deadline + 1;
+    if (atMs > deadline && atMs >= current.lo && atMs <= current.hi) {
+      out.push({
+        proves: "LATE",
+        via: "add",
+        kind: "server_receipt",
+        at: new Date(atMs).toISOString(),
+        maxSkewSeconds: 0,
+        explanation:
+          "A further zero-skew receipt at a time inside the current window and after the deadline would put the earliest possible time after the deadline.",
+      });
+    }
   }
   return out;
 }
