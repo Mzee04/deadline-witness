@@ -154,6 +154,18 @@ export function decide(input: unknown): Report {
   const win = intersectAll(ivs);
 
   if (!win) {
+    // Invariant: a CONTRADICTORY report names every conflicting pair in reasons
+    // as well as in `conflicts`, so a reader does not have to reconstruct the gap.
+    const reasons = [
+      "The observations cannot all be true at once; resolve the listed conflicts first.",
+    ];
+    if (conflicts.length === 0) {
+      reasons.push("No pairwise gap was listed, which should not happen when the intervals do not intersect.");
+    } else {
+      for (const conflict of conflicts) {
+        reasons.push(`${conflict.a} and ${conflict.b} cannot both be true (gap ${conflict.gapMs} ms).`);
+      }
+    }
     return {
       verdict: "CONTRADICTORY",
       deadline: c.deadline,
@@ -161,7 +173,7 @@ export function decide(input: unknown): Report {
       observations,
       conflicts,
       assumptions,
-      reasons: ["The observations cannot all be true at once; resolve the listed conflicts first."],
+      reasons,
     };
   }
 

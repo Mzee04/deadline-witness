@@ -40,6 +40,10 @@ describe("decide", () => {
     });
     expect(r.verdict).toBe("CONTRADICTORY");
     expect(r.conflicts).toEqual([{ a: "a", b: "b", gapMs: 7_180_000 }]);
+    expect(r.reasons).toEqual([
+      "The observations cannot all be true at once; resolve the listed conflicts first.",
+      "a and b cannot both be true (gap 7180000 ms).",
+    ]);
   });
 
   it("names how tight one observation must be to settle ON_TIME", () => {
