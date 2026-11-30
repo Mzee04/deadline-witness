@@ -19,6 +19,7 @@ describe("AGENTS.md quality gate", () => {
     expect(gate).toContain("Every valid High or Medium Qodo finding of any type (Bug, Rule violation, Requirement gap) is fixed");
     expect(gate).toContain("src/core/verdict.ts");
     expect(gate).toContain("src/core/intersect.ts");
+    expect(gate).toContain("src/core/types.ts");
     expect(gate).toContain("need a human review");
   });
 
