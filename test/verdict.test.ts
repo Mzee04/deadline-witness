@@ -115,6 +115,15 @@ describe("decide", () => {
     ).toThrow();
   });
 
+  it("rejects an observation ID that is only a zero-width space", () => {
+    expect(() =>
+      decide({
+        deadline: D,
+        observations: [obs("\u200B", "2026-12-03T07:59:00Z", 10)],
+      }),
+    ).toThrow();
+  });
+
   it("accepts an observation ID that contains internal spaces", () => {
     const r = decide({
       deadline: D,
