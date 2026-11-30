@@ -17,7 +17,11 @@ export interface Report {
   reasons: string[];
 }
 
-const iso = (ms: number) => (Number.isFinite(ms) ? new Date(ms).toISOString() : null);
+const iso = (ms: number) => {
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+};
 
 /**
  * Decide whether the submission happened by the deadline (inclusive).

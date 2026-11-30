@@ -47,11 +47,12 @@ Then open http://localhost:8787 or `POST /api/verdict` with a JSON case:
 }
 ```
 
-Optional fields on each observation:
+Each observation must include `id`, `kind`, `at` (an ISO-8601 instant with a real offset) and `skewSeconds` (the largest clock error you allow for that source, in seconds, from 0 up to 10 years). Optional fields:
 
 - `bound`: `exact` (the default), `not_before`, or `not_after`.
-- `skewSeconds`: largest clock error you are willing to allow for that source, in seconds.
 - `note`: a short label for the evidence report.
+
+A case may include at most 50 observations. Larger requests are rejected.
 
 ## Repository layout
 

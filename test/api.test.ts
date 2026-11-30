@@ -24,5 +24,58 @@ describe("GET /health", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.ok).toBe(true);
+    expect(body.service).toBe("deadline-witness");
+  });
+});
+
+describe("input limits and invalid instants", () => {
+  const valid = {
+    deadline: "2026-12-03T08:00:00Z",
+    observations: [{ id: "s", kind: "server_receipt", at: "2026-12-03T07:00:00Z", skewSeconds: 5 }],
+  };
+
+  it("400 on a datetime offset that is not a real instant", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...valid, deadline: "2026-12-03T08:00:00+99:99" }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("400 on a skew larger than the allowed maximum", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deadline: valid.deadline,
+        observations: [{ id: "s", kind: "server_receipt", at: "2026-12-03T07:00:00Z", skewSeconds: 9_000_000_000_000 }],
+      }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("400 when there are too many observations", async () => {
+    const observations = Array.from({ length: 51 }, (_, i) => ({
+      id: `o${i}`,
+      kind: "server_receipt",
+      at: "2026-12-03T07:00:00Z",
+      skewSeconds: 1,
+    }));
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ deadline: valid.deadline, observations }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("413 when the body is larger than the limit", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json", "content-length": "40000" },
+      body: "x".repeat(40_000),
+    });
+    expect(res.status).toBe(413);
   });
 });
