@@ -50,7 +50,8 @@
     <select id="tz"></select>
   </div>
 
-  <div class="card">
+  <form id="case-form">
+  <div class="card" id="deadline-card">
     <div class="card-head"><h2>Deadline</h2></div>
     <div class="row row-2">
       <div>
@@ -59,8 +60,12 @@
       </div>
       <div>
         <label for="deadline-time">Time</label>
-        <input id="deadline-time" type="time" step="1" required>
+        <input id="deadline-time" type="time" step="0.001" required>
       </div>
+    </div>
+    <div id="deadline-occurrence-wrap" hidden>
+      <label for="deadline-occurrence">This local time occurs twice</label>
+      <select id="deadline-occurrence"></select>
     </div>
   </div>
 
@@ -70,8 +75,9 @@
   <div id="cards"></div>
   <div class="actions">
     <button type="button" id="add">Add observation</button>
-    <button type="button" id="check" class="primary">Check</button>
+    <button type="submit" id="check" class="primary">Check</button>
   </div>
+  </form>
 
   <section id="result" hidden></section>
 
@@ -85,11 +91,16 @@
 <script type="module">
 import {
   TIME_ZONES,
+  ZonedTimeError,
   formatInstant,
+  formatIssueList,
+  instantForWallClock,
+  isMissingRelation,
   isoToZonedParts,
   plainLanguageVerdict,
+  requiresRelation,
   timelineEvents,
-  zonedTimeToIso,
+  zonedTimeCandidates,
 } from "./display.js";
 
 const KINDS = [
@@ -122,6 +133,12 @@ const tz = document.getElementById("tz");
 const cards = document.getElementById("cards");
 const result = document.getElementById("result");
 const raw = document.getElementById("raw");
+const form = document.getElementById("case-form");
+const deadlineCard = document.getElementById("deadline-card");
+const deadlineDate = document.getElementById("deadline-date");
+const deadlineTime = document.getElementById("deadline-time");
+const deadlineOccurrenceWrap = document.getElementById("deadline-occurrence-wrap");
+const deadlineOccurrence = document.getElementById("deadline-occurrence");
 
 function currentZone() {
   return tz.value || "UTC";
@@ -162,6 +179,64 @@ function selectOptions(select, options, value) {
   if (value) select.value = value;
 }
 
+function fillOccurrenceSelect(select, candidates, preferred) {
+  select.replaceChildren();
+  const prompt = document.createElement("option");
+  prompt.value = "";
+  prompt.textContent = "This time occurs twice — choose which";
+  select.append(prompt);
+  candidates.forEach((iso, index) => {
+    const option = document.createElement("option");
+    option.value = iso;
+    option.textContent = `${index === 0 ? "Earlier" : "Later"} occurrence (${iso})`;
+    select.append(option);
+  });
+  if (preferred && candidates.includes(preferred)) select.value = preferred;
+}
+
+function showOccurrence(wrap, select, date, time, storedIso) {
+  try {
+    const candidates = zonedTimeCandidates(date, time, currentZone());
+    if (candidates.length > 1) {
+      wrap.hidden = false;
+      fillOccurrenceSelect(select, candidates, storedIso);
+      select.required = true;
+      return true;
+    }
+  } catch {
+    /* invalid wall clock is handled elsewhere */
+  }
+  wrap.hidden = true;
+  select.required = false;
+  select.replaceChildren();
+  return false;
+}
+
+function updateRelationRequirement(card) {
+  const kind = card.querySelector('[name="kind"]').value;
+  const relation = card.querySelector('[name="relationToSubmission"]');
+  const label = relation.closest("div")?.querySelector("label");
+  const needed = requiresRelation(kind);
+  relation.required = needed;
+  if (label) {
+    label.textContent = needed
+      ? "Relation to the submission (required for email and git)"
+      : "Relation to the submission";
+  }
+  const first = relation.options[0];
+  if (first && first.value === "") {
+    first.textContent = needed
+      ? "Choose how this clock relates to the submission"
+      : "Default (this clock is the submission)";
+  }
+}
+
+function setWallFromIso(dateInput, timeInput, iso) {
+  const parts = isoToZonedParts(iso, currentZone());
+  dateInput.value = parts.date;
+  timeInput.value = parts.time;
+}
+
 function addCard(observation = {}) {
   const card = document.createElement("div");
   card.className = "card observation";
@@ -195,15 +270,13 @@ function addCard(observation = {}) {
 
   const time = document.createElement("input");
   time.type = "time";
-  time.step = "1";
+  time.step = "0.001";
   time.name = "time";
   time.required = true;
 
-  const zone = currentZone();
   if (observation.at) {
-    const parts = isoToZonedParts(observation.at, zone);
-    date.value = parts.date;
-    time.value = parts.time;
+    card.dataset.instant = new Date(observation.at).toISOString();
+    setWallFromIso(date, time, card.dataset.instant);
   }
 
   const skew = document.createElement("input");
@@ -212,7 +285,7 @@ function addCard(observation = {}) {
   skew.min = "0";
   skew.step = "0.001";
   skew.required = true;
-  skew.value = observation.skewSeconds ?? 0;
+  if (observation.skewSeconds !== undefined) skew.value = String(observation.skewSeconds);
 
   const bound = document.createElement("select");
   bound.name = "bound";
@@ -222,13 +295,18 @@ function addCard(observation = {}) {
   relation.name = "relationToSubmission";
   const empty = document.createElement("option");
   empty.value = "";
-  empty.textContent = "Default (is the submission, except email and git)";
   relation.append(empty);
   selectOptions(relation, RELATIONS, observation.relationToSubmission ?? "");
 
   const note = document.createElement("input");
   note.name = "note";
   note.value = observation.note ?? "";
+
+  const occurrenceWrap = document.createElement("div");
+  occurrenceWrap.hidden = true;
+  const occurrence = document.createElement("select");
+  occurrence.name = "occurrence";
+  occurrenceWrap.append(field("This local time occurs twice", occurrence));
 
   const grid = document.createElement("div");
   grid.className = "row row-3";
@@ -244,56 +322,138 @@ function addCard(observation = {}) {
   grid2.className = "row row-2";
   grid2.append(field("Relation to the submission", relation), field("Note (optional)", note));
 
-  card.append(head, grid, grid2);
+  card.append(head, grid, grid2, occurrenceWrap);
+  updateRelationRequirement(card);
+  kind.addEventListener("change", () => updateRelationRequirement(card));
+  const onWallClock = () => refreshCardInstant(card);
+  date.addEventListener("input", onWallClock);
+  time.addEventListener("input", onWallClock);
+  occurrence.addEventListener("change", onWallClock);
   for (const el of card.querySelectorAll("input, select")) {
     el.addEventListener("input", syncRaw);
     el.addEventListener("change", syncRaw);
   }
   cards.append(card);
+  refreshCardInstant(card);
+}
+
+function refreshCardInstant(card) {
+  const date = card.querySelector('[name="date"]').value;
+  const time = card.querySelector('[name="time"]').value;
+  const occurrence = card.querySelector('[name="occurrence"]');
+  const wrap = occurrence.parentElement.parentElement;
+  if (!date || !time) return;
+  const ambiguous = showOccurrence(wrap, occurrence, date, time, card.dataset.instant);
+  try {
+    card.dataset.instant = instantForWallClock({
+      date,
+      time,
+      timeZone: currentZone(),
+      storedIso: card.dataset.instant,
+      occurrence: occurrence.value || undefined,
+    });
+    card.querySelector('[name="date"]').setCustomValidity("");
+    card.querySelector('[name="time"]').setCustomValidity("");
+  } catch (err) {
+    if (!ambiguous) delete card.dataset.instant;
+    const message = err && err.message ? err.message : String(err);
+    card.querySelector('[name="time"]').setCustomValidity(message);
+  }
+}
+
+function refreshDeadlineInstant() {
+  const date = deadlineDate.value;
+  const time = deadlineTime.value;
+  if (!date || !time) return;
+  const ambiguous = showOccurrence(deadlineOccurrenceWrap, deadlineOccurrence, date, time, deadlineCard.dataset.instant);
+  try {
+    deadlineCard.dataset.instant = instantForWallClock({
+      date,
+      time,
+      timeZone: currentZone(),
+      storedIso: deadlineCard.dataset.instant,
+      occurrence: deadlineOccurrence.value || undefined,
+    });
+    deadlineDate.setCustomValidity("");
+    deadlineTime.setCustomValidity("");
+  } catch (err) {
+    if (!ambiguous) delete deadlineCard.dataset.instant;
+    deadlineTime.setCustomValidity(err && err.message ? err.message : String(err));
+  }
+}
+
+function val(card, name) {
+  return card.querySelector(`[name="${name}"]`).value;
 }
 
 function readCard(card) {
-  const val = (name) => card.querySelector(`[name="${name}"]`).value;
+  if (!card.dataset.instant) refreshCardInstant(card);
+  if (!card.dataset.instant) throw new Error("Each observation needs a valid date and time.");
+  const skewText = val(card, "skewSeconds");
+  if (skewText.trim() === "") throw new Error("Clock error is required.");
   const observation = {
-    id: val("id"),
-    kind: val("kind"),
-    at: zonedTimeToIso(val("date"), val("time"), currentZone()),
-    skewSeconds: Number(val("skewSeconds")),
-    bound: val("bound"),
+    id: val(card, "id"),
+    kind: val(card, "kind"),
+    at: card.dataset.instant,
+    skewSeconds: Number(skewText),
+    bound: val(card, "bound"),
   };
-  const relation = val("relationToSubmission");
+  const relation = val(card, "relationToSubmission");
+  if (isMissingRelation(observation.kind, relation)) {
+    throw new Error(`Choose how ${observation.id || "this email or git"} clock relates to the submission.`);
+  }
   if (relation) observation.relationToSubmission = relation;
-  const note = val("note").trim();
+  const note = val(card, "note").trim();
   if (note) observation.note = note;
   return observation;
 }
 
 function caseFromForm() {
+  if (!deadlineCard.dataset.instant) refreshDeadlineInstant();
+  if (!deadlineCard.dataset.instant) throw new Error("The deadline needs a valid date and time.");
   return {
-    deadline: zonedTimeToIso(
-      document.getElementById("deadline-date").value,
-      document.getElementById("deadline-time").value,
-      currentZone(),
-    ),
+    deadline: deadlineCard.dataset.instant,
     observations: [...cards.querySelectorAll(".observation")].map(readCard),
   };
 }
 
+function formIsComplete() {
+  if (!deadlineDate.value || !deadlineTime.value) return false;
+  for (const card of cards.querySelectorAll(".observation")) {
+    if (!val(card, "id") || !val(card, "date") || !val(card, "time") || val(card, "skewSeconds").trim() === "") return false;
+    if (isMissingRelation(val(card, "kind"), val(card, "relationToSubmission"))) return false;
+  }
+  return true;
+}
+
 function loadCase(input) {
   const zone = currentZone();
-  const deadline = isoToZonedParts(input.deadline, zone);
-  document.getElementById("deadline-date").value = deadline.date;
-  document.getElementById("deadline-time").value = deadline.time;
+  deadlineCard.dataset.instant = new Date(input.deadline).toISOString();
+  setWallFromIso(deadlineDate, deadlineTime, deadlineCard.dataset.instant);
+  refreshDeadlineInstant();
   cards.replaceChildren();
   for (const observation of input.observations) addCard(observation);
   syncRaw();
 }
 
+function relabelForZone() {
+  if (deadlineCard.dataset.instant) setWallFromIso(deadlineDate, deadlineTime, deadlineCard.dataset.instant);
+  for (const card of cards.querySelectorAll(".observation")) {
+    if (card.dataset.instant) {
+      setWallFromIso(card.querySelector('[name="date"]'), card.querySelector('[name="time"]'), card.dataset.instant);
+      refreshCardInstant(card);
+    }
+  }
+  refreshDeadlineInstant();
+  syncRaw();
+}
+
 function syncRaw() {
+  if (!formIsComplete()) return;
   try {
     raw.value = JSON.stringify(caseFromForm(), null, 2);
   } catch {
-    /* incomplete card values are ignored until Check */
+    /* leave the last valid JSON in place */
   }
 }
 
@@ -307,7 +467,7 @@ function el(name, attrs = {}, text) {
   return node;
 }
 
-function renderReport(report) {
+function renderReport(report, submitted) {
   result.hidden = false;
   result.replaceChildren();
   const banner = el("div", { class: `verdict ${report.verdict}` });
@@ -326,7 +486,7 @@ function renderReport(report) {
   const timeCard = el("div", { class: "card" });
   timeCard.append(el("h2", {}, "Timeline"));
   const list = el("ol", { class: "timeline" });
-  for (const event of timelineEvents(report)) {
+  for (const event of timelineEvents(report, submitted)) {
     const item = el("li", { class: event.role });
     item.append(el("strong", {}, event.label));
     item.append(el("div", { class: "muted" }, formatInstant(event.at, currentZone())));
@@ -365,7 +525,7 @@ function renderReport(report) {
   }
 }
 
-async function submitCase(body) {
+async function submitCase(body, submitted) {
   result.hidden = false;
   result.replaceChildren(el("p", {}, "Checking…"));
   try {
@@ -382,10 +542,18 @@ async function submitCase(body) {
       return;
     }
     if (!res.ok) {
-      result.replaceChildren(el("p", { class: "error" }, parsed.error || `Request failed: ${res.status}`));
+      const box = el("div", { class: "error" });
+      box.append(el("p", {}, parsed.error || `Request failed: ${res.status}`));
+      const lines = formatIssueList(parsed.issues);
+      if (lines.length) {
+        const ul = el("ul", { class: "plain" });
+        for (const line of lines) ul.append(el("li", {}, line));
+        box.append(ul);
+      }
+      result.replaceChildren(box);
       return;
     }
-    renderReport(parsed);
+    renderReport(parsed, submitted);
     const rawOut = el("details");
     rawOut.append(el("summary", {}, "Raw report JSON"));
     rawOut.append(el("pre", {}, JSON.stringify(parsed, null, 2)));
@@ -395,24 +563,36 @@ async function submitCase(body) {
   }
 }
 
+function showClientError(err) {
+  result.hidden = false;
+  result.replaceChildren(el("p", { class: "error" }, err && err.message ? err.message : String(err)));
+}
+
 fillTimeZones();
 loadCase(SAMPLE);
-tz.addEventListener("change", () => {
-  // Re-read the last synced JSON so wall clocks update to the new zone without changing instants.
-  try { loadCase(JSON.parse(raw.value)); }
-  catch { /* keep current fields */ }
-});
-document.getElementById("deadline-date").addEventListener("input", syncRaw);
-document.getElementById("deadline-time").addEventListener("input", syncRaw);
-document.getElementById("add").addEventListener("click", () => { addCard({ id: "", kind: "server_receipt", skewSeconds: 0 }); syncRaw(); });
-document.getElementById("check").addEventListener("click", () => {
-  try { submitCase(JSON.stringify(caseFromForm())); }
-  catch (err) {
-    result.hidden = false;
-    result.replaceChildren(el("p", { class: "error" }, err && err.message ? err.message : String(err)));
+tz.addEventListener("change", relabelForZone);
+deadlineDate.addEventListener("input", () => { refreshDeadlineInstant(); syncRaw(); });
+deadlineTime.addEventListener("input", () => { refreshDeadlineInstant(); syncRaw(); });
+deadlineOccurrence.addEventListener("change", () => { refreshDeadlineInstant(); syncRaw(); });
+document.getElementById("add").addEventListener("click", () => { addCard({ id: "", kind: "server_receipt" }); syncRaw(); });
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!form.reportValidity()) return;
+  try {
+    const submitted = caseFromForm();
+    submitCase(JSON.stringify(submitted), submitted);
+  } catch (err) {
+    showClientError(err);
   }
 });
-document.getElementById("check-json").addEventListener("click", () => submitCase(raw.value));
+document.getElementById("check-json").addEventListener("click", () => {
+  try {
+    const submitted = JSON.parse(raw.value);
+    submitCase(raw.value, submitted);
+  } catch (err) {
+    showClientError(err);
+  }
+});
 </script>
 </body>
 </html>
