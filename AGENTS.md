@@ -19,3 +19,12 @@ DeadlineWitness combines uncertain timestamp evidence into a verdict (ON_TIME, L
 4. **Contradictions are reported, not hidden.** Applies to the core and the API. When the intervals don't overlap, return CONTRADICTORY with the conflicting pair. Never drop an observation to force a verdict. Why: in a dispute, the conflict is the evidence.
 
 5. **Protected verdict code.** Applies to `src/core/verdict.ts` and `src/core/intersect.ts`. Changes need a test for every changed branch and a human review (see `.github/CODEOWNERS`). Why: these files decide outcomes.
+
+## Quality gate
+
+A coding task is not done until all of the following hold:
+
+- Every valid High or Medium Qodo finding of any type (Bug, Rule violation, Requirement gap) is fixed.
+- Every Low finding is reported to the human. Low rule violations stay unchanged unless the human asks otherwise.
+- `npm run verify` is re-run after the fixes, and a Qodo review is re-run on the updated code. For a pull request, the latest finished review must cover the current head commit.
+- If a High or Medium finding remains, checks fail, or two fix rounds make no progress, report the task as not done and explain the blocker.
