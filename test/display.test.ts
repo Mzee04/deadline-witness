@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { decide } from "../src/core/verdict.js";
 import {
+  FORMATTER_CACHE_MAX,
   formatInstant,
   formatIssueList,
+  formatterCacheHas,
+  formatterCacheSize,
+  formatterFormatCount,
   instantForWallClock,
   resolveWallClock,
   isMissingRelation,
@@ -11,6 +15,7 @@ import {
   exportReportFilename,
   exportReportJson,
   exportReportText,
+  resetFormatterFormatCount,
   submittedAtToIso,
   timelineEvents,
   zonedTimeCandidates,
@@ -240,5 +245,34 @@ describe("report export", () => {
     ]);
     expect(textReport).toContain("ok\\nVerdict: LATE");
     expect(textReport).toContain("Note: line1\\nWindow: forged");
+  });
+});
+
+describe("bounded client formatter cache and sparse candidate scan", () => {
+  it("keeps formatterCache within FORMATTER_CACHE_MAX under many time zones", () => {
+    const zones = Intl.supportedValuesOf("timeZone");
+    expect(zones.length).toBeGreaterThan(FORMATTER_CACHE_MAX);
+    const first = zones[0]!;
+    isoToZonedParts("2026-12-03T08:00:00.000Z", first);
+    expect(formatterCacheHas(first)).toBe(true);
+    for (const zone of zones.slice(0, FORMATTER_CACHE_MAX + 24)) {
+      isoToZonedParts("2026-12-03T08:00:00.000Z", zone);
+    }
+    expect(formatterCacheSize()).toBeLessThanOrEqual(FORMATTER_CACHE_MAX);
+    expect(formatterCacheHas(first)).toBe(false);
+    const parts = isoToZonedParts("2026-12-03T08:00:00.000Z", first);
+    expect(parts.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("does not format a dense minute grid when converting many clocks", () => {
+    resetFormatterFormatCount();
+    const zones = ["Africa/Lagos", "America/Los_Angeles", "UTC", "Australia/Lord_Howe", "Pacific/Chatham"];
+    for (let i = 0; i < 50; i++) {
+      zonedTimeCandidates("2026-12-03", "08:00:00", zones[i % zones.length]!);
+    }
+    // The old 15-minute / 36-hour scan from two origins was about 578 formatToParts
+    // calls per clock. 50 clocks would have been tens of thousands. The sparse
+    // probe set should stay well under 80 calls per clock.
+    expect(formatterFormatCount()).toBeLessThan(50 * 80);
   });
 });
