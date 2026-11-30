@@ -7,6 +7,9 @@ import {
   isMissingRelation,
   isoToZonedParts,
   plainLanguageVerdict,
+  exportReportFilename,
+  exportReportJson,
+  exportReportText,
   submittedAtToIso,
   timelineEvents,
   zonedTimeCandidates,
@@ -176,5 +179,42 @@ describe("zoned-clock timeline input", () => {
     const measured = events.find((e) => e.id === "s-measured");
     expect(measured?.at).toBe("2026-12-03T07:50:00.000Z");
     expect(Date.parse(measured!.at!)).toBe(Date.parse("2026-12-03T07:50:00.000Z"));
+  });
+});
+
+describe("report export", () => {
+  const report = {
+    verdict: "ON_TIME",
+    deadline: "2026-12-03T08:00:00.000Z",
+    window: { earliest: null, latest: "2026-12-03T08:00:00.000Z" },
+    observations: [
+      {
+        id: "email",
+        kind: "email_header",
+        relationToSubmission: "submission_at_or_before",
+        earliest: null,
+        latest: "2026-12-03T08:00:00.000Z",
+        note: "Date header on the confirmation email",
+      },
+    ],
+    conflicts: [],
+    assumptions: ["The verdict depends on these stated relationships between each measured event and the submission."],
+    reasons: ["Latest possible submission time is at or before the deadline."],
+  };
+
+  it("serializes JSON and a stable text summary, including notes and unbounded ends", () => {
+    expect(JSON.parse(exportReportJson(report))).toEqual(report);
+    const textReport = exportReportText(report);
+    expect(textReport).toContain("Verdict: ON_TIME");
+    expect(textReport).toContain("Window: unbounded – 2026-12-03T08:00:00.000Z");
+    expect(textReport).toContain("Note: Date header on the confirmation email");
+    expect(exportReportFilename(report, "json")).toBe("deadline-witness-on_time.json");
+    expect(exportReportFilename({ verdict: "CONTRADICTORY" }, "txt")).toBe("deadline-witness-contradictory.txt");
+  });
+
+  it("says the window is none when a contradictory report has no intersection", () => {
+    expect(exportReportText({ verdict: "CONTRADICTORY", deadline: "2026-12-03T08:00:00.000Z", conflicts: [{ a: "a", b: "b", gapMs: 10 }] })).toContain(
+      "Window: none",
+    );
   });
 });

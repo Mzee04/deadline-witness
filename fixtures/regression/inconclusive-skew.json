@@ -1,0 +1,58 @@
+{
+  "name": "inconclusive-skew",
+  "case": {
+    "deadline": "2026-12-03T08:00:00Z",
+    "observations": [
+      {
+        "id": "e",
+        "kind": "server_receipt",
+        "at": "2026-12-03T07:59:00Z",
+        "skewSeconds": 120
+      }
+    ]
+  },
+  "expected": {
+    "verdict": "INCONCLUSIVE",
+    "deadline": "2026-12-03T08:00:00Z",
+    "window": {
+      "earliest": "2026-12-03T07:57:00.000Z",
+      "latest": "2026-12-03T08:01:00.000Z"
+    },
+    "observations": [
+      {
+        "id": "e",
+        "kind": "server_receipt",
+        "relationToSubmission": "is_submission",
+        "earliest": "2026-12-03T07:57:00.000Z",
+        "latest": "2026-12-03T08:01:00.000Z"
+      }
+    ],
+    "conflicts": [],
+    "assumptions": [
+      "e (server_receipt) is treated as the submission time.",
+      "The verdict depends on these stated relationships between each measured event and the submission."
+    ],
+    "reasons": [
+      "The possible window straddles the deadline."
+    ],
+    "wouldSettle": [
+      {
+        "proves": "ON_TIME",
+        "via": "tighten",
+        "observationId": "e",
+        "maxSkewSeconds": 60,
+        "explanation": "If e had a clock error of at most 60 seconds, every allowed instant would fall at or before the deadline."
+      },
+      {
+        "proves": "LATE",
+        "via": "add",
+        "kind": "server_receipt",
+        "at": "2026-12-03T08:01:00.000Z",
+        "maxSkewSeconds": 0,
+        "explanation": "A further zero-skew receipt at a time inside the current window and after the deadline would put the earliest possible time after the deadline."
+      }
+    ]
+  },
+  "exportJson": "{\n  \"verdict\": \"INCONCLUSIVE\",\n  \"deadline\": \"2026-12-03T08:00:00Z\",\n  \"window\": {\n    \"earliest\": \"2026-12-03T07:57:00.000Z\",\n    \"latest\": \"2026-12-03T08:01:00.000Z\"\n  },\n  \"observations\": [\n    {\n      \"id\": \"e\",\n      \"kind\": \"server_receipt\",\n      \"relationToSubmission\": \"is_submission\",\n      \"earliest\": \"2026-12-03T07:57:00.000Z\",\n      \"latest\": \"2026-12-03T08:01:00.000Z\"\n    }\n  ],\n  \"conflicts\": [],\n  \"assumptions\": [\n    \"e (server_receipt) is treated as the submission time.\",\n    \"The verdict depends on these stated relationships between each measured event and the submission.\"\n  ],\n  \"reasons\": [\n    \"The possible window straddles the deadline.\"\n  ],\n  \"wouldSettle\": [\n    {\n      \"proves\": \"ON_TIME\",\n      \"via\": \"tighten\",\n      \"observationId\": \"e\",\n      \"maxSkewSeconds\": 60,\n      \"explanation\": \"If e had a clock error of at most 60 seconds, every allowed instant would fall at or before the deadline.\"\n    },\n    {\n      \"proves\": \"LATE\",\n      \"via\": \"add\",\n      \"kind\": \"server_receipt\",\n      \"at\": \"2026-12-03T08:01:00.000Z\",\n      \"maxSkewSeconds\": 0,\n      \"explanation\": \"A further zero-skew receipt at a time inside the current window and after the deadline would put the earliest possible time after the deadline.\"\n    }\n  ]\n}\n",
+  "exportText": "DeadlineWitness report\nVerdict: INCONCLUSIVE\nDeadline: 2026-12-03T08:00:00.000Z\nWindow: 2026-12-03T07:57:00.000Z – 2026-12-03T08:01:00.000Z\n\nReasons:\n- The possible window straddles the deadline.\n\nObservations:\n- e (server_receipt, is_submission): 2026-12-03T07:57:00.000Z – 2026-12-03T08:01:00.000Z\n\nAssumptions:\n- e (server_receipt) is treated as the submission time.\n- The verdict depends on these stated relationships between each measured event and the submission.\n\nWhat would settle this:\n- If e had a clock error of at most 60 seconds, every allowed instant would fall at or before the deadline.\n- A further zero-skew receipt at a time inside the current window and after the deadline would put the earliest possible time after the deadline.\n"
+}

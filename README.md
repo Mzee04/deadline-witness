@@ -35,7 +35,7 @@ This runs the TypeScript check and the Vitest suite. Both must pass.
 npm run dev
 ```
 
-Then open http://localhost:8787. The page is a structured form: you choose an IANA timezone, enter the deadline and evidence as cards (source, time, clock error, bound, and the relationship to the submission), and get a plain-language verdict, the possible window, and a timeline. Raw JSON is under **Advanced** if you want to paste or edit a case directly.
+Then open http://localhost:8787. The page is a structured form: you choose an IANA timezone, enter the deadline and evidence as cards (source, time, clock error, bound, and the relationship to the submission), and get a plain-language verdict, the possible window, and a timeline. After a check you can download the report as JSON or as a plain-text summary. Raw JSON is under **Advanced** if you want to paste or edit a case directly.
 
 `GET /api/demo/verdict` runs the real engine on a fixed fixture (a server receipt at 2026-12-03T07:50:00Z with five seconds of clock error, deadline 2026-12-03T08:00:00Z) and returns that report: `ON_TIME`, window `2026-12-03T07:49:55.000Z`–`2026-12-03T07:50:05.000Z`. The fixture lives in `fixtures/`. A scheduled GitHub Actions workflow fetches the live URL and asserts those fields. The live service is the free Render instance at https://deadline-witness.onrender.com (the first request after idle can take a minute). A Checkly check can be added later.
 
@@ -115,6 +115,7 @@ A receipt that is a lower bound (`not_before`) at `08:01:00Z` with 15 seconds of
 - `public/` — the structured evidence form (`index.html`) and display helpers (`display.js`).
 - `test/` — Vitest coverage for the core, the API, display helpers, and interval property tests.
 - `.agents/skills/interval-correctness/` — skill for running and interpreting those property tests.
+- `.agents/skills/report-regression/` — skill for checking report export against the regression fixtures.
 
 ## Factory instructions
 
