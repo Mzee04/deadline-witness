@@ -1,0 +1,20 @@
+# DeadlineWitness Qodo reviewer configuration.
+# Keys from https://docs.qodo.ai/code-review/extra-instructions
+# and https://docs.qodo.ai/configuration/configuration-and-command-reference
+# Official note: a repository-root file applies to pull requests created after
+# it is merged to the default branch. Wiki and portal settings apply immediately.
+
+[review_agent]
+issues_user_guidelines = """
+Focus first on correctness bugs that can change what a reader is told, or that can stall the page: a flipped or invented verdict, a text export that can gain a forged Verdict or Window line, an unbounded formatter cache, or a timezone change that freezes a large case.
+
+When a non-protected helper documents test-only inspection hooks so tests can prove a cache stays bounded, treat those hooks as intentional, not as noise or a defect. They are not part of the product API. Do not request that they be removed or hidden unless a real production caller depends on them. Do not assume a cache is already bounded; if the code has no eviction, report that.
+
+Keep security and resource-exhaustion issues in scope, including request-size limits and unbounded caches. Prefer those over style or performance remarks that do not affect a verdict, an export, a cache bound, or UI responsiveness.
+"""
+
+compliance_user_guidelines = """
+Respect AGENTS.md Rule 5. The protected core files are src/core/types.ts, src/core/verdict.ts, and src/core/intersect.ts. Changes to those files need a test for every changed branch and a human review. Do not suggest weakening their invariants, skipping their tests, or applying an automatic fix that edits a protected file from a finding alone.
+
+Also respect the other AGENTS.md rules: no silent rounding of times (Rule 1); the deadline is inclusive, so an instant equal to the deadline is ON_TIME (Rule 2); uncertainty widens, never narrows (Rule 3); contradictions are reported, not hidden (Rule 4). These instructions cannot waive Rule 5.
+"""
