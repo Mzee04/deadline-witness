@@ -9,35 +9,72 @@ export class ZonedTimeError extends Error {
   }
 }
 
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function formatterFor(timeZone: string): Intl.DateTimeFormat {
+  let formatter = formatterCache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+    formatterCache.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+/** Build a UTC epoch without Date.UTC's 0–99 → 1900–1999 remapping. */
+export function utcMsFromParts(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+  second: number,
+  ms = 0,
+): number {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(hour, minute, second, ms);
+  return date.getTime();
+}
+
+function padYear(year: string | number): string {
+  const n = Number(year);
+  const sign = n < 0 ? "-" : "";
+  return `${sign}${String(Math.abs(n)).padStart(4, "0")}`;
+}
+
+function partsMap(formatter: Intl.DateTimeFormat, date: Date): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const part of formatter.formatToParts(date)) {
+    if (part.type !== "literal") map[part.type] = part.value;
+  }
+  return map;
+}
+
 export function isIanaTimeZone(name: string): boolean {
   if (typeof name !== "string" || name.trim() === "") return false;
   try {
-    Intl.DateTimeFormat("en-US", { timeZone: name }).format(0);
+    formatterFor(name).format(0);
     return true;
   } catch {
     return false;
   }
 }
 
-export function timeZoneOffsetMs(date: Date, timeZone: string): number {
+export function timeZoneOffsetMs(date: Date, timeZone: string, formatter = formatterFor(timeZone)): number {
   const truncated = new Date(Math.trunc(date.getTime() / 1000) * 1000);
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(truncated);
-  const map: Record<string, string> = {};
-  for (const part of parts) {
-    if (part.type !== "literal") map[part.type] = part.value;
-  }
-  const asUtc = Date.UTC(
+  const map = partsMap(formatter, truncated);
+  const asUtc = utcMsFromParts(
     Number(map.year),
-    Number(map.month) - 1,
+    Number(map.month),
     Number(map.day),
     Number(map.hour),
     Number(map.minute),
@@ -72,56 +109,57 @@ export function parseDate(date: string): string {
   return date;
 }
 
-export function isoToZonedParts(iso: string, timeZone: string): { date: string; time: string; wall: string } {
+export function isoToZonedParts(
+  iso: string,
+  timeZone: string,
+  formatter = formatterFor(timeZone),
+): { date: string; time: string; wall: string } {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) throw new TypeError("Invalid instant");
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const map: Record<string, string> = {};
-  for (const part of parts) {
-    if (part.type !== "literal") map[part.type] = part.value;
-  }
+  const map = partsMap(formatter, date);
   const time = formatWall(Number(map.hour), Number(map.minute), Number(map.second), date.getMilliseconds());
-  return { date: `${map.year}-${map.month}-${map.day}`, time, wall: `${map.year}-${map.month}-${map.day}T${time}` };
+  const day = `${padYear(map.year ?? "0")}-${map.month}-${map.day}`;
+  return { date: day, time, wall: `${day}T${time}` };
 }
+
+const OFFSET_PROBE_STEP = 15 * 60 * 1000;
+const OFFSET_PROBE_WINDOW = 36 * 60 * 60 * 1000;
 
 export function zonedTimeCandidates(date: string, time: string, timeZone: string): string[] {
   const dateStr = parseDate(date);
   const { hh, mm, ss, ms, wall } = parseWallTime(time);
-  const utcGuess =
-    Date.UTC(
-      Number(dateStr.slice(0, 4)),
-      Number(dateStr.slice(5, 7)) - 1,
-      Number(dateStr.slice(8, 10)),
-      hh,
-      mm,
-      ss,
-    ) + ms;
+  const utcGuess = utcMsFromParts(
+    Number(dateStr.slice(0, 4)),
+    Number(dateStr.slice(5, 7)),
+    Number(dateStr.slice(8, 10)),
+    hh,
+    mm,
+    ss,
+    ms,
+  );
   if (!Number.isFinite(utcGuess)) throw new ZonedTimeError("invalid", "Invalid date or time");
-  let resolved = new Date(utcGuess - timeZoneOffsetMs(new Date(utcGuess), timeZone));
-  resolved = new Date(utcGuess - timeZoneOffsetMs(resolved, timeZone));
+  const formatter = formatterFor(timeZone);
+  let resolved = new Date(utcGuess - timeZoneOffsetMs(new Date(utcGuess), timeZone, formatter));
+  resolved = new Date(utcGuess - timeZoneOffsetMs(resolved, timeZone, formatter));
+  const offsets = new Set<number>();
+  for (const origin of [resolved.getTime(), utcGuess]) {
+    for (let delta = -OFFSET_PROBE_WINDOW; delta <= OFFSET_PROBE_WINDOW; delta += OFFSET_PROBE_STEP) {
+      offsets.add(timeZoneOffsetMs(new Date(origin + delta), timeZone, formatter));
+    }
+  }
+  const want = `${dateStr}T${wall}`;
   const found: string[] = [];
   const seen = new Set<string>();
-  const step = 60_000;
-  const windowMs = 3 * 3_600_000;
-  for (let delta = -windowMs; delta <= windowMs; delta += step) {
-    const iso = new Date(resolved.getTime() + delta).toISOString();
+  for (const offset of offsets) {
+    const iso = new Date(utcGuess - offset).toISOString();
     if (seen.has(iso)) continue;
     try {
-      if (isoToZonedParts(iso, timeZone).wall === `${dateStr}T${wall}`) {
+      if (isoToZonedParts(iso, timeZone, formatter).wall === want) {
         seen.add(iso);
         found.push(iso);
       }
     } catch {
-      /* skip */
+      /* skip instants that cannot be formatted in this zone */
     }
   }
   found.sort();

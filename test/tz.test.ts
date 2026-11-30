@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Case } from "../src/core/types.js";
-import { zonedClockToIso, zonedTimeToIso } from "../src/core/tz.js";
+import { Case, MAX_OBSERVATIONS } from "../src/core/types.js";
+import { zonedClockToIso, zonedTimeCandidates, zonedTimeToIso } from "../src/core/tz.js";
 import { decide } from "../src/core/verdict.js";
 
 describe("zonedClockToIso", () => {
@@ -24,6 +24,37 @@ describe("zonedClockToIso", () => {
     expect(zonedClockToIso("2026-04-05T01:45:00", "Australia/Lord_Howe", "earlier")).not.toBe(
       zonedClockToIso("2026-04-05T01:45:00", "Australia/Lord_Howe", "later"),
     );
+  });
+
+  it("accepts valid UTC zoned clocks on both sides of years 0099 and 0100", () => {
+    expect(zonedClockToIso("0099-12-02T23:59:59", "UTC")).toBe("0099-12-02T23:59:59.000Z");
+    expect(zonedClockToIso("0100-01-01T00:00:00", "UTC")).toBe("0100-01-01T00:00:00.000Z");
+  });
+
+  it("finds both occurrences when Pacific/Apia repeated 1892-07-04", () => {
+    const candidates = zonedTimeCandidates("1892-07-04", "12:00:00", "Pacific/Apia");
+    expect(candidates).toHaveLength(2);
+    expect(Date.parse(candidates[1]!) - Date.parse(candidates[0]!)).toBe(24 * 60 * 60 * 1000);
+    expect(zonedClockToIso("1892-07-04T12:00:00", "Pacific/Apia", "earlier")).toBe(candidates[0]);
+    expect(zonedClockToIso("1892-07-04T12:00:00", "Pacific/Apia", "later")).toBe(candidates[1]);
+    expect(() => zonedClockToIso("1892-07-04T12:00:00", "Pacific/Apia")).toThrow(/occurs twice/i);
+  });
+
+  it("parses a maximum-size zoned request promptly", () => {
+    const observations = Array.from({ length: MAX_OBSERVATIONS }, (_, i) => ({
+      id: `o${i}`,
+      kind: "server_receipt" as const,
+      at: { clock: "2026-12-02T23:59:59", timeZone: "America/Los_Angeles" },
+      skewSeconds: 1,
+    }));
+    const started = Date.now();
+    const report = decide({
+      deadline: { clock: "2026-12-03T00:00:00", timeZone: "America/Los_Angeles" },
+      observations,
+    });
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(report.verdict).toBe("ON_TIME");
+    expect(report.deadline).toBe("2026-12-03T08:00:00.000Z");
   });
 });
 

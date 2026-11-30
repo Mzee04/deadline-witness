@@ -7,6 +7,7 @@ import {
   isMissingRelation,
   isoToZonedParts,
   plainLanguageVerdict,
+  submittedAtToIso,
   timelineEvents,
   zonedTimeCandidates,
   zonedTimeToIso,
@@ -156,5 +157,24 @@ describe("relation and issue formatting", () => {
       { path: ["observations", 0, "relationToSubmission"], message: "required" },
     ])).toEqual(["observations.0.relationToSubmission: required"]);
     expect(formatIssueList(undefined)).toEqual([]);
+  });
+});
+
+describe("zoned-clock timeline input", () => {
+  it("converts a submitted zoned-clock at into a measured-event instant", () => {
+    expect(submittedAtToIso({ clock: "2026-12-02T23:50:00", timeZone: "America/Los_Angeles" })).toBe(
+      "2026-12-03T07:50:00.000Z",
+    );
+    const events = timelineEvents(
+      {
+        deadline: "2026-12-03T07:59:59.000Z",
+        window: { earliest: "2026-12-03T07:50:00.000Z", latest: "2026-12-03T07:50:00.000Z" },
+        observations: [{ id: "s", earliest: "2026-12-03T07:50:00.000Z", latest: "2026-12-03T07:50:00.000Z" }],
+      },
+      { observations: [{ id: "s", at: { clock: "2026-12-02T23:50:00", timeZone: "America/Los_Angeles" } }] },
+    );
+    const measured = events.find((e) => e.id === "s-measured");
+    expect(measured?.at).toBe("2026-12-03T07:50:00.000Z");
+    expect(Date.parse(measured!.at!)).toBe(Date.parse("2026-12-03T07:50:00.000Z"));
   });
 });
