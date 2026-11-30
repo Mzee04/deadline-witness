@@ -107,4 +107,4 @@ A receipt that is a lower bound (`not_before`) at `08:01:00Z` with 15 seconds of
 
 ## Protected code
 
-Changes to `src/core/verdict.ts` and `src/core/intersect.ts` need tests for every changed branch and a human review. See `.github/CODEOWNERS`.
+Changes to `src/core/verdict.ts`, `src/core/intersect.ts`, and `src/core/types.ts` need tests for every changed branch and a human review. See `.github/CODEOWNERS` and "What is enforced" in `AGENTS.md`.

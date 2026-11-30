@@ -1,3 +1,6 @@
-* @Mzee04
+# Protected verdict engine. These paths need a test for every changed branch
+# and a human review (AGENTS.md Rule 5). There is no repo-wide catch-all, so
+# ownership here is specific to the files that decide outcomes.
+/src/core/types.ts @Mzee04
 /src/core/verdict.ts @Mzee04
 /src/core/intersect.ts @Mzee04
