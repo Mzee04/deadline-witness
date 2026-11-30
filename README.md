@@ -8,7 +8,7 @@ DeadlineWitness takes everyday timestamp evidence — an email `Date:` header, a
 
 - `ON_TIME`: every possible instant is at or before the deadline (the deadline is inclusive).
 - `LATE`: every possible instant is after the deadline.
-- `INCONCLUSIVE`: the window straddles the deadline.
+- `INCONCLUSIVE`: the window straddles the deadline. The report's `wouldSettle` list then says which one extra observation, or how tight an existing clock-error bound would need to be, to settle the case.
 - `CONTRADICTORY`: the evidence cannot all be true at once. The conflicting pairs are listed, not hidden.
 
 The product is city-neutral: it reasons about instants and named time zones, not about a particular grid or city.
