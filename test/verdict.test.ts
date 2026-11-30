@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { decide } from "../src/core/verdict.js";
+
+const D = "2026-12-03T08:00:00Z";
+const obs = (
+  id: string,
+  at: string,
+  skewSeconds: number,
+  bound: "exact" | "not_before" | "not_after" = "exact",
+) => ({ id, kind: "server_receipt" as const, at, skewSeconds, bound });
+
+describe("decide", () => {
+  it("ON_TIME when the whole window is before the deadline", () => {
+    expect(decide({ deadline: D, observations: [obs("s", "2026-12-03T07:50:00Z", 60)] }).verdict).toBe("ON_TIME");
+  });
+  it("treats the deadline instant itself as on time", () => {
+    expect(decide({ deadline: D, observations: [obs("s", D, 0)] }).verdict).toBe("ON_TIME");
+  });
+  it("LATE when the whole window is after the deadline", () => {
+    expect(decide({ deadline: D, observations: [obs("s", "2026-12-03T08:05:00Z", 60)] }).verdict).toBe("LATE");
+  });
+  it("INCONCLUSIVE when the window straddles the deadline", () => {
+    expect(decide({ deadline: D, observations: [obs("e", "2026-12-03T07:59:00Z", 120)] }).verdict).toBe("INCONCLUSIVE");
+  });
+  it("narrows using several observations", () => {
+    const r = decide({
+      deadline: D,
+      observations: [
+        obs("e", "2026-12-03T07:59:00Z", 120),
+        obs("g", "2026-12-03T07:58:30Z", 60, "not_after"),
+      ],
+    });
+    expect(r.verdict).toBe("ON_TIME");
+    expect(r.window?.latest).toBe("2026-12-03T07:59:30.000Z");
+  });
+  it("CONTRADICTORY with the conflicting pair named", () => {
+    const r = decide({
+      deadline: D,
+      observations: [obs("a", "2026-12-03T07:00:00Z", 10), obs("b", "2026-12-03T09:00:00Z", 10)],
+    });
+    expect(r.verdict).toBe("CONTRADICTORY");
+    expect(r.conflicts).toEqual([{ a: "a", b: "b", gapMs: 7_180_000 }]);
+  });
+  it("rejects a case with no observations", () => {
+    expect(() => decide({ deadline: D, observations: [] })).toThrow();
+  });
+});

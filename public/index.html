@@ -1,8 +1,15 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DeadlineWitness</title>
-<style>body{font:16px system-ui;max-width:760px;margin:2rem auto;padding:0 1rem}</style></head>
-<body>
-<h1>DeadlineWitness</h1>
-<p>Was it on time? This service will take everyday timestamp evidence — an email Date header, a clock in a screenshot, a git commit, a server receipt — each with its own clock-error bound, and compare the possible window with a deadline.</p>
-<p>The verdict engine is landing in the first pull request.</p>
-</body></html>
+<style>body{font:16px system-ui;max-width:760px;margin:2rem auto;padding:0 1rem}textarea{width:100%;height:16rem;font:13px ui-monospace,monospace}pre{background:#f4f4f4;padding:1rem;overflow:auto}</style></head>
+<body><h1>DeadlineWitness</h1><p>Was it on time? Paste a case: a deadline plus timestamp observations, each with a clock-error bound.</p>
+<textarea id="c">{
+  "deadline": "2026-12-02T23:59:59-08:00",
+  "observations": [
+    {"id":"email","kind":"email_header","at":"2026-12-03T07:58:00Z","skewSeconds":120},
+    {"id":"server","kind":"server_receipt","at":"2026-12-03T07:59:10Z","skewSeconds":5}
+  ]
+}</textarea>
+<p><button id="go">Check</button></p><pre id="out"></pre>
+<script>
+go.onclick=async()=>{const r=await fetch('/api/verdict',{method:'POST',headers:{'content-type':'application/json'},body:c.value});out.textContent=JSON.stringify(await r.json(),null,2)}
+</script></body></html>
