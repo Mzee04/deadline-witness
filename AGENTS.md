@@ -24,7 +24,9 @@ DeadlineWitness combines uncertain timestamp evidence into a verdict (ON_TIME, L
 
 A coding task is not done until all of the following hold:
 
-- Every valid High or Medium Qodo finding of any type (Bug, Rule violation, Requirement gap) is fixed.
+- A finding is **valid** unless the human has rejected it.
+- Every valid High or Medium Qodo finding of any type (Bug, Rule violation, Requirement gap) is fixed, except when the fix would change `src/core/verdict.ts` or `src/core/intersect.ts`. Those two files need a human review (Rule 5) before the change is made. Report such findings and wait; the task is not done until that review happens.
+- Every High or Medium finding that is not fixed must be listed in the report with a reason. The human must confirm each dismissal before the task is done.
 - Every Low finding is reported to the human. Low rule violations stay unchanged unless the human asks otherwise.
 - `npm run verify` is re-run after the fixes, and a Qodo review is re-run on the updated code. For a pull request, the latest finished review must cover the current head commit.
 - If a High or Medium finding remains, checks fail, or two fix rounds make no progress, report the task as not done and explain the blocker.
