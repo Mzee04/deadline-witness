@@ -29,6 +29,29 @@ const caseArb = fc.record({ deadline: instantMs, observations: observationsArb }
   observations: value.observations,
 }));
 
+/** Window necessarily straddles the deadline: exact observation at T ± at least 1 ms, deadline T. */
+const inconclusiveArb = fc
+  .record({
+    at: instantMs,
+    skewMs: fc.integer({ min: 1, max: 86_400_000 }),
+    extra: fc.option(fc.record({ offsetMs: fc.integer({ min: -3_600_000, max: 3_600_000 }), skewMs: fc.integer({ min: 0, max: 86_400_000 }), bound }), { nil: undefined }),
+  })
+  .map((value) => {
+    const observations: Observation[] = [
+      { id: "o0", kind: "server_receipt", at: iso(value.at), skewSeconds: value.skewMs / 1000, bound: "exact" },
+    ];
+    if (value.extra) {
+      observations.push({
+        id: "o1",
+        kind: "server_receipt",
+        at: iso(value.at + value.extra.offsetMs),
+        skewSeconds: value.extra.skewMs / 1000,
+        bound: value.extra.bound,
+      });
+    }
+    return { deadline: iso(value.at), observations };
+  });
+
 const intervalArb: fc.Arbitrary<Interval> = fc
   .tuple(fc.integer({ min: -1_000_000_000_000, max: 1_000_000_000_000 }), fc.integer({ min: 0, max: 1_000_000_000_000 }))
   .map(([lo, span]) => ({ lo, hi: lo + span }));
@@ -98,31 +121,44 @@ describe("interval engine properties", () => {
   });
 
   it("more skew never gives a firmer verdict", () => {
+    function assertMoreSkew(input: { deadline: string; observations: Observation[] }, extraMs: number, index: number) {
+      const increasable = input.observations
+        .map((o, i) => {
+          const nextMs = Math.round(o.skewSeconds * 1000) + extraMs;
+          return { i, next: nextMs / 1000 };
+        })
+        .filter((x) => x.next <= MAX_SKEW_SECONDS);
+      fc.pre(increasable.length > 0);
+      const pick = increasable[index % increasable.length]!;
+      const loosened = input.observations.map((o, i) =>
+        i === pick.i ? { ...o, skewSeconds: pick.next } : o,
+      );
+      const before = decide(input);
+      const after = decide({ deadline: input.deadline, observations: loosened });
+      if (before.verdict === "ON_TIME") {
+        expect(["ON_TIME", "INCONCLUSIVE"]).toContain(after.verdict);
+      } else if (before.verdict === "LATE") {
+        expect(["LATE", "INCONCLUSIVE"]).toContain(after.verdict);
+      } else if (before.verdict === "INCONCLUSIVE") {
+        expect(isFirm(after.verdict)).toBe(false);
+      }
+      const beforeWin = intersectionOf(input.observations);
+      const afterWin = intersectionOf(loosened);
+      if (beforeWin && afterWin) expect(contains(afterWin, beforeWin)).toBe(true);
+      return before.verdict;
+    }
+
     fc.assert(
-      fc.property(caseArb, fc.integer({ min: 1, max: 3_600_000 }), (input, extraMs) => {
-        const increasable = input.observations
-          .map((o, i) => {
-            const nextMs = Math.round(o.skewSeconds * 1000) + extraMs;
-            return { i, next: nextMs / 1000 };
-          })
-          .filter((x) => x.next <= MAX_SKEW_SECONDS);
-        fc.pre(increasable.length > 0);
-        const pick = increasable[0]!;
-        const loosened = input.observations.map((o, i) =>
-          i === pick.i ? { ...o, skewSeconds: pick.next } : o,
-        );
+      fc.property(caseArb, fc.integer({ min: 1, max: 3_600_000 }), fc.nat(), (input, extraMs, index) => {
+        assertMoreSkew(input, extraMs, index);
+      }),
+      { numRuns: 100 },
+    );
+    fc.assert(
+      fc.property(inconclusiveArb, fc.integer({ min: 1, max: 3_600_000 }), fc.nat(), (input, extraMs, index) => {
         const before = decide(input);
-        const after = decide({ deadline: input.deadline, observations: loosened });
-        if (before.verdict === "ON_TIME") {
-          expect(["ON_TIME", "INCONCLUSIVE"]).toContain(after.verdict);
-        } else if (before.verdict === "LATE") {
-          expect(["LATE", "INCONCLUSIVE"]).toContain(after.verdict);
-        } else if (before.verdict === "INCONCLUSIVE") {
-          expect(isFirm(after.verdict)).toBe(false);
-        }
-        const beforeWin = intersectionOf(input.observations);
-        const afterWin = intersectionOf(loosened);
-        if (beforeWin && afterWin) expect(contains(afterWin, beforeWin)).toBe(true);
+        fc.pre(before.verdict === "INCONCLUSIVE");
+        assertMoreSkew(input, extraMs, index);
       }),
       { numRuns: 100 },
     );
