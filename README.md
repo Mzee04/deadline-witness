@@ -63,6 +63,10 @@ A case may include at most 50 observations. Larger requests are rejected.
 - `public/` — a small form that posts a case to the API.
 - `test/` — Vitest coverage for the core and the API.
 
+## Factory instructions
+
+`AGENTS.md` holds the project rules and the quality gate used before a task is called done.
+
 ## Protected code
 
 Changes to `src/core/verdict.ts` and `src/core/intersect.ts` need tests for every changed branch and a human review. See `.github/CODEOWNERS`.
