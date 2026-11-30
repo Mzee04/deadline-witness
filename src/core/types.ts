@@ -59,7 +59,7 @@ export type RelationToSubmission = z.infer<typeof RelationToSubmission>;
 export const KINDS_REQUIRING_RELATION: readonly ObservationKind[] = ["email_header", "git_commit"];
 
 export const Observation = z.object({
-  id: z.string().min(1),
+  id: z.string().min(1).refine((s) => s.trim().length > 0, { message: "Observation IDs cannot be only whitespace" }),
   kind: ObservationKind,
   /** ISO-8601 instant the source claims the measured event happened at (or before/after, see `bound`). */
   at: instant,
