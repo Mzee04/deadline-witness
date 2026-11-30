@@ -65,7 +65,7 @@ Optional fields:
 - `note`: a short label, copied into the evidence report.
 - `relationToSubmission`: required for `email_header` and `git_commit`.
 
-A case may include at most 50 observations. Larger requests are rejected.
+A case may include at most 50 observations. Larger requests are rejected. `POST /api/verdict` must use `Content-Type: application/json` (a charset parameter is allowed); anything else is `415`. The request body may be at most 32 KiB and is limited while the body is being read, even when `Content-Length` is absent. Error responses are short JSON messages and never include a stack trace.
 
 In a report, `window.earliest` or `window.latest` (and the same fields on each observation) may be `null`. That means that end of the interval is unbounded, not that the value is missing. A `not_before` observation has no latest instant; a `not_after` observation has no earliest instant.
 

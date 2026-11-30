@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { app } from "../src/api/app.js";
-import { MAX_SKEW_SECONDS } from "../src/core/types.js";
+import { app, createApp, publicErrorBody } from "../src/api/app.js";
+import { MAX_BODY_BYTES, MAX_SKEW_SECONDS } from "../src/core/types.js";
 
 describe("POST /api/verdict", () => {
   it("returns a report", async () => {
@@ -13,9 +13,14 @@ describe("POST /api/verdict", () => {
     const res = await app.request("/api/verdict", { method: "POST", body: "{}", headers: { "content-type": "application/json" } });
     expect(res.status).toBe(400);
   });
-  it("400 on non-JSON", async () => {
-    const res = await app.request("/api/verdict", { method: "POST", body: "nope" });
+  it("400 on invalid JSON when Content-Type is application/json", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "nope",
+    });
     expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Body must be JSON" });
   });
   it("returns wouldSettle for a straddling case", async () => {
     const res = await app.request("/api/verdict", {
@@ -182,5 +187,80 @@ describe("evidence assumptions via the API", () => {
     const body = await res.json();
     expect(body.observations[0].note).toBe("Date header");
     expect(body.assumptions.length).toBeGreaterThan(0);
+  });
+});
+
+describe("request limits and error hygiene", () => {
+  it("415 when Content-Type is not application/json", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: "{}",
+    });
+    expect(res.status).toBe(415);
+    const body = await res.json();
+    expect(body.error).toBe("Content-Type must be application/json");
+    expect(JSON.stringify(body)).not.toMatch(/stack|at /i);
+  });
+
+  it("415 when Content-Type is missing", async () => {
+    const res = await app.request("/api/verdict", { method: "POST", body: "{}" });
+    expect(res.status).toBe(415);
+  });
+
+  it("accepts application/json with a charset parameter", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json; charset=utf-8" },
+      body: JSON.stringify({
+        deadline: "2026-12-03T08:00:00Z",
+        observations: [{ id: "s", kind: "server_receipt", at: "2026-12-03T07:00:00Z", skewSeconds: 5 }],
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).verdict).toBe("ON_TIME");
+  });
+
+  it("413 when a streamed body exceeds the limit and Content-Length is absent", async () => {
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("x".repeat(MAX_BODY_BYTES + 1)));
+        controller.close();
+      },
+    });
+    const req = new Request("http://localhost/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+    expect(req.headers.has("content-length")).toBe(false);
+    const res = await app.request(req);
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ error: "Request body is too large" });
+  });
+
+  it("does not put a stack trace into publicErrorBody", () => {
+    const err = new Error("secret-internal-detail");
+    const body = publicErrorBody(err);
+    const text = JSON.stringify(body);
+    expect(body).toEqual({ error: "Internal error" });
+    expect(text).not.toContain("secret-internal-detail");
+    expect(text).not.toContain("stack");
+    expect(text).not.toMatch(/at /);
+  });
+
+  it("does not leak a thrown error's stack through the HTTP response", async () => {
+    const isolated = createApp();
+    isolated.get("/__boom", () => {
+      throw new Error("STACKTRACE_LEAK_TEST");
+    });
+    const res = await isolated.request("/__boom");
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: "Internal error" });
+    expect(text).not.toContain("STACKTRACE_LEAK_TEST");
+    expect(text).not.toContain("stack");
+    expect(text).not.toMatch(/at /);
   });
 });
