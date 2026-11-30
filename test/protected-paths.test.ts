@@ -10,6 +10,19 @@ const PROTECTED = [
 const codeowners = readFileSync(new URL("../.github/CODEOWNERS", import.meta.url), "utf8");
 const agents = readFileSync(new URL("../AGENTS.md", import.meta.url), "utf8");
 
+/** Complete `src/core/*.ts` references in backticks, not substring hits. */
+export function namedEnginePaths(section: string): Set<string> {
+  return new Set([...section.matchAll(/`src\/core\/[\w.-]+\.ts`/g)].map((m) => m[0].slice(1, -1)));
+}
+
+function section(title: string): string {
+  const start = agents.indexOf(`## ${title}`);
+  if (start < 0) return "";
+  const rest = agents.slice(start + 3);
+  const next = rest.search(/\n## /);
+  return next === -1 ? agents.slice(start) : agents.slice(start, start + 3 + next);
+}
+
 describe("protected paths", () => {
   it("CODEOWNERS lists only the three protected engine files, each owned by @Mzee04", () => {
     const lines = codeowners
@@ -22,9 +35,6 @@ describe("protected paths", () => {
       return { path, owners };
     });
     const paths = entries.map((e) => e.path);
-    for (const file of PROTECTED) {
-      expect(paths).toContain("/" + file);
-    }
     expect(paths).toEqual(PROTECTED.map((f) => "/" + f));
     for (const entry of entries) {
       expect(entry.owners).toEqual(["@Mzee04"]);
@@ -35,13 +45,19 @@ describe("protected paths", () => {
     const rule5Start = agents.indexOf("5. **Protected verdict code.**");
     expect(rule5Start).toBeGreaterThanOrEqual(0);
     const rule5 = agents.slice(rule5Start, agents.indexOf("## Quality gate"));
-    const gateStart = agents.indexOf("## Quality gate");
-    const gateEnd = agents.indexOf("\n## ", gateStart + 3);
-    const gate = gateEnd === -1 ? agents.slice(gateStart) : agents.slice(gateStart, gateEnd);
-    for (const file of PROTECTED) {
-      expect(rule5).toContain(file);
-      expect(gate).toContain(file);
-    }
+    const gate = section("Quality gate");
+    expect(namedEnginePaths(rule5)).toEqual(new Set(PROTECTED));
+    expect(namedEnginePaths(gate)).toEqual(new Set(PROTECTED));
+  });
+
+  it("does not treat a suffixed filename as the protected path", () => {
+    const rule5 = agents.slice(
+      agents.indexOf("5. **Protected verdict code.**"),
+      agents.indexOf("## Quality gate"),
+    );
+    const tampered = rule5.replace("`src/core/types.ts`", "`src/core/types.ts.bak`");
+    expect(namedEnginePaths(tampered).has("src/core/types.ts")).toBe(false);
+    expect(namedEnginePaths(tampered)).not.toEqual(new Set(PROTECTED));
   });
 
   it("documents what is and is not enforced on GitHub", () => {
