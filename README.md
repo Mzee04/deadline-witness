@@ -41,16 +41,29 @@ Then open http://localhost:8787 or `POST /api/verdict` with a JSON case:
 {
   "deadline": "2026-12-02T23:59:59-08:00",
   "observations": [
-    { "id": "email", "kind": "email_header", "at": "2026-12-03T07:58:00Z", "skewSeconds": 120 },
+    { "id": "email", "kind": "email_header", "at": "2026-12-03T07:58:00Z", "skewSeconds": 120, "relationToSubmission": "submission_at_or_before", "note": "Date header on the confirmation email" },
     { "id": "server", "kind": "server_receipt", "at": "2026-12-03T07:59:10Z", "skewSeconds": 5 }
   ]
 }
 ```
 
-Each observation must include `id`, `kind`, `at` (an ISO-8601 instant with a real offset) and `skewSeconds` (the largest clock error you allow for that source, in seconds, from 0 up to 10 years). Optional fields:
+Each observation must include `id`, `kind`, `at` (an ISO-8601 instant with a real offset) and `skewSeconds` (the largest clock error you allow for that source, in seconds, from 0 up to 10 years).
+
+A clock measures a particular event. That event is not always the submission. Set `relationToSubmission` to one of:
+
+- `is_submission`: this clock is the submission itself.
+- `submission_at_or_before`: the submission happened at or before this event (the event is an upper bound).
+- `submission_at_or_after`: the submission happened at or after this event (the event is a lower bound).
+
+`email_header` and `git_commit` observations must include `relationToSubmission`. They are never treated as the submission time by default. For `server_receipt`, omitting the field means `is_submission`.
+
+The report copies each optional `note`, lists the assumptions it used, and states that the verdict depends on those relationships.
+
+Optional fields:
 
 - `bound`: `exact` (the default), `not_before`, or `not_after`.
-- `note`: a short label for the evidence report.
+- `note`: a short label, copied into the evidence report.
+- `relationToSubmission`: required for `email_header` and `git_commit`.
 
 A case may include at most 50 observations. Larger requests are rejected.
 

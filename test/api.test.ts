@@ -98,3 +98,39 @@ describe("input limits and invalid instants", () => {
     expect(res.status).toBe(413);
   });
 });
+
+describe("evidence assumptions via the API", () => {
+  it("400 when an email header has no relationToSubmission", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deadline: "2026-12-03T08:00:00Z",
+        observations: [{ id: "email", kind: "email_header", at: "2026-12-03T07:58:00Z", skewSeconds: 120 }],
+      }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("copies note into the report", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deadline: "2026-12-03T08:00:00Z",
+        observations: [{
+          id: "email",
+          kind: "email_header",
+          at: "2026-12-03T07:58:00Z",
+          skewSeconds: 120,
+          relationToSubmission: "submission_at_or_before",
+          note: "Date header",
+        }],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.observations[0].note).toBe("Date header");
+    expect(body.assumptions.length).toBeGreaterThan(0);
+  });
+});

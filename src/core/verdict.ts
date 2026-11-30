@@ -1,4 +1,4 @@
-import { Case, type Observation } from "./types.js";
+import { Case, relationOf, type Observation, type RelationToSubmission } from "./types.js";
 import { findConflicts, intersectAll, toInterval, type Conflict } from "./intersect.js";
 
 export type Verdict = "ON_TIME" | "LATE" | "INCONCLUSIVE" | "CONTRADICTORY";
@@ -30,11 +30,15 @@ export interface Report {
   observations: Array<{
     id: string;
     kind: Observation["kind"];
+    relationToSubmission: RelationToSubmission;
+    note?: string;
     earliest: string | null;
     latest: string | null;
   }>;
   conflicts: Conflict[];
   reasons: string[];
+  /** Stated relationships the verdict depends on. */
+  assumptions: string[];
   /** Present only when the verdict is INCONCLUSIVE. */
   wouldSettle?: Settlement[];
 }
@@ -130,9 +134,22 @@ export function decide(input: unknown): Report {
   const observations = c.observations.map((o, i) => ({
     id: o.id,
     kind: o.kind,
+    relationToSubmission: relationOf(o),
+    ...(o.note !== undefined ? { note: o.note } : {}),
     earliest: iso(ivs[i]!.lo),
     latest: iso(ivs[i]!.hi),
   }));
+  const assumptions = c.observations.map((o) => {
+    const rel = relationOf(o);
+    if (rel === "is_submission") {
+      return `${o.id} (${o.kind}) is treated as the submission time.`;
+    }
+    if (rel === "submission_at_or_before") {
+      return `${o.id} (${o.kind}) is treated as happening at or after the submission.`;
+    }
+    return `${o.id} (${o.kind}) is treated as happening at or before the submission.`;
+  });
+  assumptions.push("The verdict depends on these stated relationships between each measured event and the submission.");
   const conflicts = findConflicts(c.observations);
   const win = intersectAll(ivs);
 
@@ -143,6 +160,7 @@ export function decide(input: unknown): Report {
       window: null,
       observations,
       conflicts,
+      assumptions,
       reasons: ["The observations cannot all be true at once; resolve the listed conflicts first."],
     };
   }
@@ -156,6 +174,7 @@ export function decide(input: unknown): Report {
       window,
       observations,
       conflicts,
+      assumptions,
       reasons: ["Latest possible submission time is at or before the deadline."],
     };
   }
@@ -166,6 +185,7 @@ export function decide(input: unknown): Report {
       window,
       observations,
       conflicts,
+      assumptions,
       reasons: ["Earliest possible submission time is after the deadline."],
     };
   }
@@ -175,6 +195,7 @@ export function decide(input: unknown): Report {
     window,
     observations,
     conflicts,
+    assumptions,
     reasons: ["The possible window straddles the deadline."],
     wouldSettle: settlements(c.observations, deadline),
   };
