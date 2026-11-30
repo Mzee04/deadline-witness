@@ -1,0 +1,44 @@
+{
+  "name": "unbounded-email-note",
+  "case": {
+    "deadline": "2026-12-03T08:00:00Z",
+    "observations": [
+      {
+        "id": "email",
+        "kind": "email_header",
+        "at": "2026-12-03T07:58:00Z",
+        "skewSeconds": 120,
+        "relationToSubmission": "submission_at_or_before",
+        "note": "Date header on the confirmation email"
+      }
+    ]
+  },
+  "expected": {
+    "verdict": "ON_TIME",
+    "deadline": "2026-12-03T08:00:00Z",
+    "window": {
+      "earliest": null,
+      "latest": "2026-12-03T08:00:00.000Z"
+    },
+    "observations": [
+      {
+        "id": "email",
+        "kind": "email_header",
+        "relationToSubmission": "submission_at_or_before",
+        "note": "Date header on the confirmation email",
+        "earliest": null,
+        "latest": "2026-12-03T08:00:00.000Z"
+      }
+    ],
+    "conflicts": [],
+    "assumptions": [
+      "email (email_header) is treated as happening at or after the submission.",
+      "The verdict depends on these stated relationships between each measured event and the submission."
+    ],
+    "reasons": [
+      "Latest possible submission time is at or before the deadline."
+    ]
+  },
+  "exportJson": "{\n  \"verdict\": \"ON_TIME\",\n  \"deadline\": \"2026-12-03T08:00:00Z\",\n  \"window\": {\n    \"earliest\": null,\n    \"latest\": \"2026-12-03T08:00:00.000Z\"\n  },\n  \"observations\": [\n    {\n      \"id\": \"email\",\n      \"kind\": \"email_header\",\n      \"relationToSubmission\": \"submission_at_or_before\",\n      \"note\": \"Date header on the confirmation email\",\n      \"earliest\": null,\n      \"latest\": \"2026-12-03T08:00:00.000Z\"\n    }\n  ],\n  \"conflicts\": [],\n  \"assumptions\": [\n    \"email (email_header) is treated as happening at or after the submission.\",\n    \"The verdict depends on these stated relationships between each measured event and the submission.\"\n  ],\n  \"reasons\": [\n    \"Latest possible submission time is at or before the deadline.\"\n  ]\n}\n",
+  "exportText": "DeadlineWitness report\nVerdict: ON_TIME\nDeadline: 2026-12-03T08:00:00.000Z\nWindow: unbounded – 2026-12-03T08:00:00.000Z\n\nReasons:\n- Latest possible submission time is at or before the deadline.\n\nObservations:\n- email (email_header, submission_at_or_before): unbounded – 2026-12-03T08:00:00.000Z\n  Note: Date header on the confirmation email\n\nAssumptions:\n- email (email_header) is treated as happening at or after the submission.\n- The verdict depends on these stated relationships between each measured event and the submission.\n"
+}

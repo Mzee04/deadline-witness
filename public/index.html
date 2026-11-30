@@ -98,6 +98,9 @@ import {
   resolveWallClock,
   isMissingRelation,
   isoToZonedParts,
+  exportReportFilename,
+  exportReportJson,
+  exportReportText,
   plainLanguageVerdict,
   requiresRelation,
   timelineEvents,
@@ -466,6 +469,14 @@ function el(name, attrs = {}, text) {
   return node;
 }
 
+function downloadText(filename, content, type) {
+  const blob = new Blob([content], { type: `${type};charset=utf-8` });
+  const url = URL.createObjectURL(blob);
+  const link = el("a", { href: url, download: filename });
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 function renderReport(report, submitted) {
   result.hidden = false;
   result.replaceChildren();
@@ -553,6 +564,13 @@ async function submitCase(body, submitted) {
       return;
     }
     renderReport(parsed, submitted);
+    const exports = el("p", { class: "actions" });
+    const jsonBtn = el("button", { type: "button" }, "Download JSON");
+    jsonBtn.addEventListener("click", () => downloadText(exportReportFilename(parsed, "json"), exportReportJson(parsed), "application/json"));
+    const textBtn = el("button", { type: "button" }, "Download text");
+    textBtn.addEventListener("click", () => downloadText(exportReportFilename(parsed, "txt"), exportReportText(parsed), "text/plain"));
+    exports.append(jsonBtn, textBtn);
+    result.append(exports);
     const rawOut = el("details");
     rawOut.append(el("summary", {}, "Raw report JSON"));
     rawOut.append(el("pre", {}, JSON.stringify(parsed, null, 2)));

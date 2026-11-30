@@ -1,0 +1,41 @@
+{
+  "name": "late-receipt",
+  "case": {
+    "deadline": "2026-12-03T08:00:00Z",
+    "observations": [
+      {
+        "id": "s",
+        "kind": "server_receipt",
+        "at": "2026-12-03T08:05:00Z",
+        "skewSeconds": 60
+      }
+    ]
+  },
+  "expected": {
+    "verdict": "LATE",
+    "deadline": "2026-12-03T08:00:00Z",
+    "window": {
+      "earliest": "2026-12-03T08:04:00.000Z",
+      "latest": "2026-12-03T08:06:00.000Z"
+    },
+    "observations": [
+      {
+        "id": "s",
+        "kind": "server_receipt",
+        "relationToSubmission": "is_submission",
+        "earliest": "2026-12-03T08:04:00.000Z",
+        "latest": "2026-12-03T08:06:00.000Z"
+      }
+    ],
+    "conflicts": [],
+    "assumptions": [
+      "s (server_receipt) is treated as the submission time.",
+      "The verdict depends on these stated relationships between each measured event and the submission."
+    ],
+    "reasons": [
+      "Earliest possible submission time is after the deadline."
+    ]
+  },
+  "exportJson": "{\n  \"verdict\": \"LATE\",\n  \"deadline\": \"2026-12-03T08:00:00Z\",\n  \"window\": {\n    \"earliest\": \"2026-12-03T08:04:00.000Z\",\n    \"latest\": \"2026-12-03T08:06:00.000Z\"\n  },\n  \"observations\": [\n    {\n      \"id\": \"s\",\n      \"kind\": \"server_receipt\",\n      \"relationToSubmission\": \"is_submission\",\n      \"earliest\": \"2026-12-03T08:04:00.000Z\",\n      \"latest\": \"2026-12-03T08:06:00.000Z\"\n    }\n  ],\n  \"conflicts\": [],\n  \"assumptions\": [\n    \"s (server_receipt) is treated as the submission time.\",\n    \"The verdict depends on these stated relationships between each measured event and the submission.\"\n  ],\n  \"reasons\": [\n    \"Earliest possible submission time is after the deadline.\"\n  ]\n}\n",
+  "exportText": "DeadlineWitness report\nVerdict: LATE\nDeadline: 2026-12-03T08:00:00.000Z\nWindow: 2026-12-03T08:04:00.000Z – 2026-12-03T08:06:00.000Z\n\nReasons:\n- Earliest possible submission time is after the deadline.\n\nObservations:\n- s (server_receipt, is_submission): 2026-12-03T08:04:00.000Z – 2026-12-03T08:06:00.000Z\n\nAssumptions:\n- s (server_receipt) is treated as the submission time.\n- The verdict depends on these stated relationships between each measured event and the submission.\n"
+}

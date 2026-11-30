@@ -420,3 +420,74 @@ export function timelineEvents(report, submitted) {
   events.sort((a, b) => a.sort - b.sort || a.id.localeCompare(b.id));
   return events.map(({ sort: _sort, ...event }) => event);
 }
+
+/** Instant for a stable report export: ISO, or `unbounded` when that end is null. */
+export function exportInstant(iso) {
+  if (iso === null || iso === undefined) return "unbounded";
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : "invalid time";
+}
+
+/** Render a user- or engine-provided string as a single text-report line. */
+export function exportSafeText(value) {
+  return String(value ?? "")
+    .replaceAll("\\", "\\\\")
+    .replaceAll("\r", "\\r")
+    .replaceAll("\n", "\\n")
+    .replaceAll("\t", "\\t")
+    .replace(/[\u0000-\u001F\u007F]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+/** Pretty-printed JSON of a report, with a trailing newline. */
+export function exportReportJson(report) {
+  return `${JSON.stringify(report, null, 2)}\n`;
+}
+
+/**
+ * Stable plain-text summary of a report. Instants stay in UTC ISO form so
+ * regression fixtures do not depend on a display time zone.
+ * @param {object} report
+ */
+export function exportReportText(report) {
+  const lines = [
+    "DeadlineWitness report",
+    `Verdict: ${exportSafeText(report.verdict)}`,
+    `Deadline: ${exportInstant(report.deadline)}`,
+    `Window: ${report.window ? `${exportInstant(report.window.earliest)} – ${exportInstant(report.window.latest)}` : "none"}`,
+  ];
+  if (report.reasons?.length) {
+    lines.push("", "Reasons:");
+    for (const reason of report.reasons) lines.push(`- ${exportSafeText(reason)}`);
+  }
+  if (report.observations?.length) {
+    lines.push("", "Observations:");
+    for (const observation of report.observations) {
+      const relation = observation.relationToSubmission ? `, ${exportSafeText(observation.relationToSubmission)}` : "";
+      lines.push(
+        `- ${exportSafeText(observation.id)} (${exportSafeText(observation.kind)}${relation}): ${exportInstant(observation.earliest)} – ${exportInstant(observation.latest)}`,
+      );
+      if (observation.note) lines.push(`  Note: ${exportSafeText(observation.note)}`);
+    }
+  }
+  if (report.assumptions?.length) {
+    lines.push("", "Assumptions:");
+    for (const line of report.assumptions) lines.push(`- ${exportSafeText(line)}`);
+  }
+  if (report.conflicts?.length) {
+    lines.push("", "Conflicts:");
+    for (const conflict of report.conflicts) {
+      lines.push(`- ${exportSafeText(conflict.a)} and ${exportSafeText(conflict.b)} cannot both be true (gap ${conflict.gapMs} ms).`);
+    }
+  }
+  if (report.wouldSettle?.length) {
+    lines.push("", "What would settle this:");
+    for (const hint of report.wouldSettle) lines.push(`- ${exportSafeText(hint.explanation)}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/** @param {{ verdict?: string }} report @param {string} ext */
+export function exportReportFilename(report, ext) {
+  const verdict = String(report?.verdict || "report").toLowerCase();
+  return `deadline-witness-${verdict}.${ext}`;
+}

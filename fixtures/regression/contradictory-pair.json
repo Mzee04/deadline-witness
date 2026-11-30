@@ -1,0 +1,58 @@
+{
+  "name": "contradictory-pair",
+  "case": {
+    "deadline": "2026-12-03T08:00:00Z",
+    "observations": [
+      {
+        "id": "a",
+        "kind": "server_receipt",
+        "at": "2026-12-03T07:00:00Z",
+        "skewSeconds": 10
+      },
+      {
+        "id": "b",
+        "kind": "server_receipt",
+        "at": "2026-12-03T09:00:00Z",
+        "skewSeconds": 10
+      }
+    ]
+  },
+  "expected": {
+    "verdict": "CONTRADICTORY",
+    "deadline": "2026-12-03T08:00:00Z",
+    "window": null,
+    "observations": [
+      {
+        "id": "a",
+        "kind": "server_receipt",
+        "relationToSubmission": "is_submission",
+        "earliest": "2026-12-03T06:59:50.000Z",
+        "latest": "2026-12-03T07:00:10.000Z"
+      },
+      {
+        "id": "b",
+        "kind": "server_receipt",
+        "relationToSubmission": "is_submission",
+        "earliest": "2026-12-03T08:59:50.000Z",
+        "latest": "2026-12-03T09:00:10.000Z"
+      }
+    ],
+    "conflicts": [
+      {
+        "a": "a",
+        "b": "b",
+        "gapMs": 7180000
+      }
+    ],
+    "assumptions": [
+      "a (server_receipt) is treated as the submission time.",
+      "b (server_receipt) is treated as the submission time.",
+      "The verdict depends on these stated relationships between each measured event and the submission."
+    ],
+    "reasons": [
+      "The observations cannot all be true at once; resolve the listed conflicts first."
+    ]
+  },
+  "exportJson": "{\n  \"verdict\": \"CONTRADICTORY\",\n  \"deadline\": \"2026-12-03T08:00:00Z\",\n  \"window\": null,\n  \"observations\": [\n    {\n      \"id\": \"a\",\n      \"kind\": \"server_receipt\",\n      \"relationToSubmission\": \"is_submission\",\n      \"earliest\": \"2026-12-03T06:59:50.000Z\",\n      \"latest\": \"2026-12-03T07:00:10.000Z\"\n    },\n    {\n      \"id\": \"b\",\n      \"kind\": \"server_receipt\",\n      \"relationToSubmission\": \"is_submission\",\n      \"earliest\": \"2026-12-03T08:59:50.000Z\",\n      \"latest\": \"2026-12-03T09:00:10.000Z\"\n    }\n  ],\n  \"conflicts\": [\n    {\n      \"a\": \"a\",\n      \"b\": \"b\",\n      \"gapMs\": 7180000\n    }\n  ],\n  \"assumptions\": [\n    \"a (server_receipt) is treated as the submission time.\",\n    \"b (server_receipt) is treated as the submission time.\",\n    \"The verdict depends on these stated relationships between each measured event and the submission.\"\n  ],\n  \"reasons\": [\n    \"The observations cannot all be true at once; resolve the listed conflicts first.\"\n  ]\n}\n",
+  "exportText": "DeadlineWitness report\nVerdict: CONTRADICTORY\nDeadline: 2026-12-03T08:00:00.000Z\nWindow: none\n\nReasons:\n- The observations cannot all be true at once; resolve the listed conflicts first.\n\nObservations:\n- a (server_receipt, is_submission): 2026-12-03T06:59:50.000Z – 2026-12-03T07:00:10.000Z\n- b (server_receipt, is_submission): 2026-12-03T08:59:50.000Z – 2026-12-03T09:00:10.000Z\n\nAssumptions:\n- a (server_receipt) is treated as the submission time.\n- b (server_receipt) is treated as the submission time.\n- The verdict depends on these stated relationships between each measured event and the submission.\n\nConflicts:\n- a and b cannot both be true (gap 7180000 ms).\n"
+}

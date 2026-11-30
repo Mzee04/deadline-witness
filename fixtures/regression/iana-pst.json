@@ -1,0 +1,47 @@
+{
+  "name": "iana-pst",
+  "case": {
+    "deadline": {
+      "clock": "2026-12-02T23:59:59",
+      "timeZone": "America/Los_Angeles"
+    },
+    "observations": [
+      {
+        "id": "receipt",
+        "kind": "server_receipt",
+        "at": {
+          "clock": "2026-12-02T23:50:00",
+          "timeZone": "America/Los_Angeles"
+        },
+        "skewSeconds": 5
+      }
+    ]
+  },
+  "expected": {
+    "verdict": "ON_TIME",
+    "deadline": "2026-12-03T07:59:59.000Z",
+    "window": {
+      "earliest": "2026-12-03T07:49:55.000Z",
+      "latest": "2026-12-03T07:50:05.000Z"
+    },
+    "observations": [
+      {
+        "id": "receipt",
+        "kind": "server_receipt",
+        "relationToSubmission": "is_submission",
+        "earliest": "2026-12-03T07:49:55.000Z",
+        "latest": "2026-12-03T07:50:05.000Z"
+      }
+    ],
+    "conflicts": [],
+    "assumptions": [
+      "receipt (server_receipt) is treated as the submission time.",
+      "The verdict depends on these stated relationships between each measured event and the submission."
+    ],
+    "reasons": [
+      "Latest possible submission time is at or before the deadline."
+    ]
+  },
+  "exportJson": "{\n  \"verdict\": \"ON_TIME\",\n  \"deadline\": \"2026-12-03T07:59:59.000Z\",\n  \"window\": {\n    \"earliest\": \"2026-12-03T07:49:55.000Z\",\n    \"latest\": \"2026-12-03T07:50:05.000Z\"\n  },\n  \"observations\": [\n    {\n      \"id\": \"receipt\",\n      \"kind\": \"server_receipt\",\n      \"relationToSubmission\": \"is_submission\",\n      \"earliest\": \"2026-12-03T07:49:55.000Z\",\n      \"latest\": \"2026-12-03T07:50:05.000Z\"\n    }\n  ],\n  \"conflicts\": [],\n  \"assumptions\": [\n    \"receipt (server_receipt) is treated as the submission time.\",\n    \"The verdict depends on these stated relationships between each measured event and the submission.\"\n  ],\n  \"reasons\": [\n    \"Latest possible submission time is at or before the deadline.\"\n  ]\n}\n",
+  "exportText": "DeadlineWitness report\nVerdict: ON_TIME\nDeadline: 2026-12-03T07:59:59.000Z\nWindow: 2026-12-03T07:49:55.000Z – 2026-12-03T07:50:05.000Z\n\nReasons:\n- Latest possible submission time is at or before the deadline.\n\nObservations:\n- receipt (server_receipt, is_submission): 2026-12-03T07:49:55.000Z – 2026-12-03T07:50:05.000Z\n\nAssumptions:\n- receipt (server_receipt) is treated as the submission time.\n- The verdict depends on these stated relationships between each measured event and the submission.\n"
+}
