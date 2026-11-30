@@ -23,7 +23,7 @@
  *   FACTORY_INTERVAL      default 15 (seconds, watch mode)
  *   FACTORY_STATE_DIR     default .factory (gitignored)
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -103,8 +103,7 @@ function listReadyIssues() {
 }
 
 function readProjectRules() {
-  const agents = readFileSync(new URL("../AGENTS.md", import.meta.url), "utf8");
-  return agents;
+  return readFileSync(new URL("../AGENTS.md", import.meta.url), "utf8");
 }
 
 function branchNameFromTitle(title, fallbackNumber) {
@@ -119,7 +118,7 @@ function branchNameFromTitle(title, fallbackNumber) {
   return `feat/issue-${fallbackNumber}-${slug || "ticket"}`;
 }
 
-function existingPrForIssue(number) {
+function existingPrForIssue(number, branch) {
   const raw = gh([
     "pr",
     "list",
@@ -130,10 +129,44 @@ function existingPrForIssue(number) {
     "--search",
     `${number} in:body`,
     "--json",
-    "number,title,url,headRefName,headRefOid,body,labels",
+    "number,title,url,headRefName,headRefOid,body,headRepositoryOwner",
   ]);
   const prs = JSON.parse(raw || "[]");
-  return prs.find((pr) => new RegExp(`Closes #${number}\\b`).test(pr.body || "")) || null;
+  const [owner] = REPO.split("/");
+  return (
+    prs.find((pr) => {
+      const closes = new RegExp(`Closes #${number}\\b`).test(pr.body || "");
+      const sameBranch = pr.headRefName === branch;
+      const sameRepo = !pr.headRepositoryOwner || pr.headRepositoryOwner.login === owner;
+      return closes && sameBranch && sameRepo;
+    }) || null
+  );
+}
+
+function foreignPrForIssue(number, branch) {
+  const raw = gh([
+    "pr",
+    "list",
+    "--repo",
+    REPO,
+    "--state",
+    "open",
+    "--search",
+    `${number} in:body`,
+    "--json",
+    "number,title,url,headRefName,body",
+  ]);
+  const prs = JSON.parse(raw || "[]");
+  return prs.find((pr) => new RegExp(`Closes #${number}\\b`).test(pr.body || "") && pr.headRefName !== branch) || null;
+}
+
+function prHead(prNumber) {
+  return JSON.parse(gh(["pr", "view", String(prNumber), "--repo", REPO, "--json", "headRefOid,url,number,headRefName"]));
+}
+
+function reviewCoversHead(body, headOid) {
+  if (!headOid) return false;
+  return body.includes(headOid) || body.includes(headOid.slice(0, 7));
 }
 
 function ensureBranch(branch) {
@@ -171,14 +204,21 @@ function verify() {
 }
 
 function openPr(issue, branch) {
-  const existing = existingPrForIssue(issue.number);
-  if (existing) {
-    log(`PR already open: ${existing.url}`);
-    return existing;
-  }
   const current = run("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
   if (current !== branch) run("git", ["checkout", branch]);
   run("git", ["push", "-u", "origin", branch]);
+  const existing = existingPrForIssue(issue.number, branch);
+  if (existing) {
+    const head = run("git", ["rev-parse", "HEAD"]);
+    log(`PR already open: ${existing.url} (pushed ${head.slice(0, 7)})`);
+    return { ...existing, number: existing.number, url: existing.url, headRefName: branch, headRefOid: head };
+  }
+  const foreign = foreignPrForIssue(issue.number, branch);
+  if (foreign) {
+    throw new Error(
+      `Issue #${issue.number} already has open PR ${foreign.url} on branch ${foreign.headRefName}, not ${branch}. The factory will not reuse it.`,
+    );
+  }
   const body = [
     issue.body || "",
     "",
@@ -205,7 +245,7 @@ function openPr(issue, branch) {
 }
 
 function qodoReviews(prNumber) {
-  const raw = gh(["api", `repos/${REPO}/issues/${prNumber}/comments`]);
+  const raw = gh(["api", "--paginate", `repos/${REPO}/issues/${prNumber}/comments`]);
   const comments = JSON.parse(raw || "[]");
   return comments
     .filter((c) => (c.user || {}).login === "qodo-code-review[bot]")
@@ -220,16 +260,17 @@ function qodoReviews(prNumber) {
     }));
 }
 
-function summarizeFindings(body) {
-  const high = /badge\/High-/.test(body) || /alt="Action required"/.test(body);
-  const medium = /badge\/Medium-/.test(body) || /alt="Remediation recommended"/.test(body);
-  const low = /badge\/Low-/.test(body) || /alt="Informational"/.test(body);
-  const resolved = /Resolved findings/.test(body);
-  return { high, medium, low, resolved, blocking: high || medium };
+export function summarizeFindings(body) {
+  const resolvedAt = body.search(/Resolved findings/i);
+  const active = resolvedAt === -1 ? body : body.slice(0, resolvedAt);
+  const high = /badge\/High-/.test(active) || /alt="Action required"/.test(active);
+  const medium = /badge\/Medium-/.test(active) || /alt="Remediation recommended"/.test(active);
+  const low = /badge\/Low-/.test(active) || /alt="Informational"/.test(active);
+  return { high, medium, low, resolved: resolvedAt !== -1, blocking: high || medium };
 }
 
-function latestCompleteReview(prNumber) {
-  const reviews = qodoReviews(prNumber).filter((r) => r.complete);
+function latestCompleteReviewForHead(prNumber, headOid) {
+  const reviews = qodoReviews(prNumber).filter((r) => r.complete && reviewCoversHead(r.body, headOid));
   reviews.sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
   return reviews.at(-1) || null;
 }
@@ -238,21 +279,26 @@ function sleep(ms) {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 }
 
-async function watchPr(prNumber, { timeoutSec = 600 } = {}) {
+async function watchPr(prNumber, { timeoutSec = 600, headOid } = {}) {
   const deadline = Date.now() + timeoutSec * 1000;
-  log(`Watching PR #${prNumber} for a complete Qodo review`);
+  let expected = headOid;
+  log(`Watching PR #${prNumber} for a complete Qodo review of the current head`);
   while (Date.now() < deadline) {
+    const pr = prHead(prNumber);
+    expected = pr.headRefOid || expected;
     const reviews = qodoReviews(prNumber);
     const busy = reviews.some((r) => r.busy);
-    const complete = latestCompleteReview(prNumber);
-    if (complete && !busy) {
+    const complete = latestCompleteReviewForHead(prNumber, expected);
+    if (complete && !busy && reviewCoversHead(complete.body, expected)) {
       const findings = summarizeFindings(complete.body);
-      log(`Qodo review ready: ${complete.url} high=${findings.high} medium=${findings.medium} low=${findings.low}`);
-      return { review: complete, findings };
+      log(
+        `Qodo review ready: ${complete.url} head=${expected.slice(0, 7)} high=${findings.high} medium=${findings.medium} low=${findings.low}`,
+      );
+      return { review: complete, findings, headOid: expected, pr };
     }
     await sleep(INTERVAL * 1000);
   }
-  throw new Error(`Timed out waiting for Qodo review of PR #${prNumber}`);
+  throw new Error(`Timed out waiting for Qodo review of PR #${prNumber} head ${expected || ""}`);
 }
 
 async function runIssue(issue, { branch: requestedBranch } = {}) {
@@ -284,7 +330,9 @@ async function runIssue(issue, { branch: requestedBranch } = {}) {
   });
 
   if (!branchHasWork(branch)) {
-    log(`No implementation on ${branch} yet. Factory agent should implement the ticket, then re-run: node scripts/factory-trigger.mjs run --issue ${issue.number} --branch ${branch}`);
+    log(
+      `No implementation on ${branch} yet. Factory agent should implement the ticket, then re-run: node scripts/factory-trigger.mjs run --issue ${issue.number} --branch ${branch}`,
+    );
     writeState(key, { ...readState(key, {}), status: "waiting_for_implementation" });
     return { status: "waiting_for_implementation", issue, branch, exitCode: 10 };
   }
@@ -298,22 +346,64 @@ async function runIssue(issue, { branch: requestedBranch } = {}) {
   }
 
   const pr = openPr(issue, branch);
-  const watched = await watchPr(pr.number || pr);
-  const retries = prior.retries || 0;
+  const prNumber = pr.number || Number(String(pr.url).split("/").pop());
+  const watched = await watchPr(prNumber, { headOid: pr.headRefOid });
+  let retries = prior.retries || 0;
   if (watched.findings.blocking) {
-    const next = retries + 1;
-    writeState(key, { ...readState(key, {}), retries: next, status: "findings_open", pr: pr.url, review: watched.review.url });
-    if (next <= MAX_RETRIES) {
-      log(`Blocking Qodo findings remain. Retry ${next} of ${MAX_RETRIES}. Fix confirmed issues, then re-run.`);
-      return { status: "fix_findings", issue, branch, pr, review: watched, retries: next, exitCode: 20 };
+    if (prior.blockedHead === watched.headOid) {
+      log(
+        `Blocking findings remain on the same head ${watched.headOid.slice(0, 7)}. Retry count stays ${retries} of ${MAX_RETRIES}.`,
+      );
+      writeState(key, {
+        ...readState(key, {}),
+        status: "findings_open",
+        pr: pr.url,
+        review: watched.review.url,
+        blockedHead: watched.headOid,
+        retries,
+      });
+      return { status: "fix_findings", issue, branch, pr, review: watched, retries, exitCode: 20 };
     }
-    log(`Still have blocking findings after ${MAX_RETRIES} retries. Stopping for a human.`);
-    return { status: "blocked", issue, branch, pr, review: watched, retries: next, exitCode: 21 };
+    if (prior.blockedHead) retries += 1;
+    writeState(key, {
+      ...readState(key, {}),
+      retries,
+      status: "findings_open",
+      pr: pr.url,
+      review: watched.review.url,
+      blockedHead: watched.headOid,
+    });
+    if (retries >= MAX_RETRIES) {
+      log(`Still have blocking findings after ${MAX_RETRIES} fix rounds. Stopping for a human.`);
+      return { status: "blocked", issue, branch, pr, review: watched, retries, exitCode: 21 };
+    }
+    log(
+      `Blocking Qodo findings remain on ${watched.headOid.slice(0, 7)}. Fix confirmed issues, then re-run (fix rounds used: ${retries} of ${MAX_RETRIES}).`,
+    );
+    return { status: "fix_findings", issue, branch, pr, review: watched, retries, exitCode: 20 };
   }
 
   writeState(key, { ...readState(key, {}), status: "waiting_for_human_merge", pr: pr.url, review: watched.review.url, retries });
   log(`Checks passed and Qodo review has no High or Medium findings. Stopping for a human to decide whether to merge ${pr.url}`);
   return { status: "waiting_for_human_merge", issue, branch, pr, review: watched, exitCode: 0 };
+}
+
+function pickReadyIssue(issues, requested) {
+  if (requested) {
+    const match = issues.find((i) => String(i.number) === String(requested));
+    if (match) return match;
+    const raw = gh(
+      ["issue", "view", String(requested), "--repo", REPO, "--json", "number,title,url,labels,body,state"],
+      { allowFail: true },
+    );
+    if (!raw) return null;
+    const issue = JSON.parse(raw);
+    const labels = (issue.labels || []).map((l) => l.name || l);
+    if (issue.state && String(issue.state).toUpperCase() !== "OPEN") return null;
+    if (!labels.includes(LABEL)) return null;
+    return issue;
+  }
+  return issues[0] || null;
 }
 
 async function main() {
@@ -338,10 +428,18 @@ async function main() {
       const issues = listReadyIssues();
       if (issues.length) {
         for (const issue of issues) log(`Detected #${issue.number} ${issue.title} ${issue.url}`);
-        writeState("detected.json", { at: new Date().toISOString(), issues: issues.map((i) => ({ number: i.number, title: i.title, url: i.url })) });
+        writeState("detected.json", {
+          at: new Date().toISOString(),
+          issues: issues.map((i) => ({ number: i.number, title: i.title, url: i.url })),
+        });
         if (args.once) {
           if (args.run) {
-            const picked = args.issue ? issues.find((i) => String(i.number) === String(args.issue)) || issues[0] : issues[0];
+            const picked = pickReadyIssue(issues, args.issue);
+            if (!picked) {
+              log(args.issue ? `Requested issue #${args.issue} is not an open ${LABEL} issue.` : "No labeled issue to run");
+              process.exitCode = 1;
+              return;
+            }
             const result = await runIssue(picked, { branch: args.branch });
             process.exitCode = result.exitCode || 0;
           }
@@ -356,19 +454,10 @@ async function main() {
 
   if (command === "run") {
     const issues = listReadyIssues();
-    const picked = args.issue
-      ? issues.find((i) => String(i.number) === String(args.issue)) ||
-        JSON.parse(gh(["issue", "view", String(args.issue), "--repo", REPO, "--json", "number,title,url,labels,body"]))
-      : issues[0];
+    const picked = pickReadyIssue(issues, args.issue);
     if (!picked) {
-      log("No labeled issue to run");
+      log(args.issue ? `Requested issue #${args.issue} is not an open ${LABEL} issue.` : "No labeled issue to run");
       process.exitCode = 1;
-      return;
-    }
-    const labels = (picked.labels || []).map((l) => l.name || l);
-    if (args.issue && !labels.includes(LABEL)) {
-      log(`Issue #${picked.number} is not labeled ${LABEL}; the factory only starts from that trigger.`);
-      process.exitCode = 2;
       return;
     }
     const result = await runIssue(picked, { branch: args.branch });
@@ -379,7 +468,7 @@ async function main() {
   if (command === "watch-pr") {
     if (!args.pr) throw new Error("watch-pr requires --pr N");
     const watched = await watchPr(Number(args.pr));
-    console.log(JSON.stringify({ url: watched.review.url, findings: watched.findings }, null, 2));
+    console.log(JSON.stringify({ url: watched.review.url, findings: watched.findings, head: watched.headOid }, null, 2));
     process.exitCode = watched.findings.blocking ? 20 : 0;
     return;
   }
