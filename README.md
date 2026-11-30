@@ -8,7 +8,7 @@ DeadlineWitness takes everyday timestamp evidence — an email `Date:` header, a
 
 - `ON_TIME`: every possible instant is at or before the deadline (the deadline is inclusive).
 - `LATE`: every possible instant is after the deadline.
-- `INCONCLUSIVE`: the window straddles the deadline. The report then says which one extra observation, or how tight an existing clock-error bound would need to be, to settle the case.
+- `INCONCLUSIVE`: the window straddles the deadline.
 - `CONTRADICTORY`: the evidence cannot all be true at once. The conflicting pairs are listed, not hidden.
 
 The product is city-neutral: it reasons about instants and named time zones, not about a particular grid or city.
@@ -35,7 +35,7 @@ This runs the TypeScript check and the Vitest suite. Both must pass.
 npm run dev
 ```
 
-Then open http://localhost:8787 and, once the verdict engine is on the branch you are running, `POST /api/verdict` with a JSON case:
+Then open http://localhost:8787 or `POST /api/verdict` with a JSON case:
 
 ```json
 {
@@ -47,11 +47,18 @@ Then open http://localhost:8787 and, once the verdict engine is on the branch yo
 }
 ```
 
+Each observation must include `id`, `kind`, `at` (an ISO-8601 instant with a real offset) and `skewSeconds` (the largest clock error you allow for that source, in seconds, from 0 up to 10 years). Optional fields:
+
+- `bound`: `exact` (the default), `not_before`, or `not_after`.
+- `note`: a short label for the evidence report.
+
+A case may include at most 50 observations. Larger requests are rejected.
+
 ## Repository layout
 
 - `src/core/types.ts` — case and observation shapes (Zod).
 - `src/core/intersect.ts` — turns each observation into a time interval and finds conflicts.
-- `src/core/verdict.ts` — the verdict and the settlement hints. This path is protected.
+- `src/core/verdict.ts` — the verdict. This path is protected.
 - `src/api/` — Hono app (`GET /health`, `POST /api/verdict`).
 - `public/` — a small form that posts a case to the API.
 - `test/` — Vitest coverage for the core and the API.
