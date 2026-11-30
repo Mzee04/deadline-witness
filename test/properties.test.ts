@@ -1,7 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { findConflicts, intersectAll, toInterval, type Interval } from "../src/core/intersect.js";
-import { MAX_SKEW_SECONDS, type Observation } from "../src/core/types.js";
+import { findConflicts, intersectAll, toInterval } from "../src/core/intersect.js";
+import { MAX_SKEW_SECONDS, type Interval, type Observation } from "../src/core/types.js";
 import { decide, type Verdict } from "../src/core/verdict.js";
 
 const MIN_MS = Date.parse("2020-01-01T00:00:00.000Z");
