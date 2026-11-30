@@ -14,12 +14,6 @@ describe("Rule 2: deadline is inclusive", () => {
     skewSeconds,
   });
 
-  it("treats a zero-skew instant equal to the deadline as ON_TIME", () => {
-    const r = decide({ deadline, observations: [obs("s", deadline, 0)] });
-    expect(r.verdict).toBe("ON_TIME");
-    expect(r.window?.latest).toBe(deadline);
-  });
-
   it("treats a window that ends exactly on the deadline as ON_TIME", () => {
     const r = decide({
       deadline,
@@ -27,6 +21,23 @@ describe("Rule 2: deadline is inclusive", () => {
     });
     expect(r.window?.latest).toBe(deadline);
     expect(r.verdict).toBe("ON_TIME");
+  });
+
+
+  it("is INCONCLUSIVE when a zero-skew window starts exactly on the deadline and extends after it", () => {
+    const r = decide({
+      deadline,
+      observations: [{
+        id: "s",
+        kind: "server_receipt",
+        at: deadline,
+        skewSeconds: 0,
+        bound: "not_before",
+      }],
+    });
+    expect(r.window?.earliest).toBe(deadline);
+    expect(r.window?.latest).toBeNull();
+    expect(r.verdict).toBe("INCONCLUSIVE");
   });
 
   it("is LATE when the earliest allowed instant is 1 ms after the deadline", () => {
