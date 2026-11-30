@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { app } from "../src/api/app.js";
+import { MAX_SKEW_SECONDS } from "../src/core/types.js";
 
 describe("POST /api/verdict", () => {
   it("returns a report", async () => {
@@ -96,6 +97,43 @@ describe("input limits and invalid instants", () => {
       body: "x".repeat(40_000),
     });
     expect(res.status).toBe(413);
+  });
+
+  it("400 on an instant with more than three fractional-second digits", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deadline: valid.deadline,
+        observations: [{ id: "s", kind: "server_receipt", at: "2026-12-03T07:00:00.1234Z", skewSeconds: 5 }],
+      }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("400 on a clock error finer than one millisecond", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deadline: valid.deadline,
+        observations: [{ id: "s", kind: "server_receipt", at: "2026-12-03T07:00:00Z", skewSeconds: 0.0004 }],
+      }),
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("accepts a clock error of exactly the allowed maximum", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deadline: valid.deadline,
+        observations: [{ id: "s", kind: "server_receipt", at: "2026-12-03T07:00:00Z", skewSeconds: MAX_SKEW_SECONDS }],
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect((await res.json()).verdict).toBe("INCONCLUSIVE");
   });
 });
 

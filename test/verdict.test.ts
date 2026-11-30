@@ -66,17 +66,19 @@ describe("decide", () => {
     expect(settled.verdict).toBe("LATE");
   });
 
-  it("does not propose a LATE receipt that would contradict a window ending under 1 ms after the deadline", () => {
+  it("proposes a LATE receipt at a representable instant 1 ms after the deadline when that instant is still in the window", () => {
     const r = decide({
       deadline: D,
       observations: [
-        { id: "cap", kind: "server_receipt", at: D, skewSeconds: 0.0004, bound: "not_after" },
+        { id: "cap", kind: "server_receipt", at: "2026-12-03T08:00:00.001Z", skewSeconds: 0, bound: "not_after" },
         { id: "open", kind: "server_receipt", at: "2026-12-03T07:59:00Z", skewSeconds: 0, bound: "not_before" },
       ],
     });
     expect(r.verdict).toBe("INCONCLUSIVE");
+    expect(r.window?.latest).toBe("2026-12-03T08:00:00.001Z");
     const s = r.wouldSettle?.find((x) => x.proves === "LATE" && x.via === "add");
-    expect(s).toBeUndefined();
+    expect(s?.at).toBe("2026-12-03T08:00:00.001Z");
+    expect(s?.maxSkewSeconds).toBe(0);
   });
 
   it("reports the LATE tighten limit as exclusive so a fractional skew just below it still counts", () => {
@@ -90,7 +92,7 @@ describe("decide", () => {
     expect(s?.skewMustBeLessThanSeconds).toBe(2);
     const settled = decide({
       deadline: D,
-      observations: [obs("lateish", "2026-12-03T08:00:02Z", 1.9995)],
+      observations: [obs("lateish", "2026-12-03T08:00:02Z", 1.999)],
     });
     expect(settled.verdict).toBe("LATE");
   });
