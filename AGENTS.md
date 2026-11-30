@@ -42,4 +42,6 @@ Protected files are `src/core/verdict.ts`, `src/core/intersect.ts`, and `src/cor
 
 ## Qodo review
 
-Reviewer instructions live in `.pr_agent.toml` at the repository root, under `[review_agent]`, using the documented `issues_user_guidelines` and `compliance_user_guidelines` keys. They tell Qodo to respect Rule 5, to focus on verdict, export, cache, and UI-freeze correctness, and to treat documented test-only cache probes in non-protected helpers as intentional.
+Reviewer instructions live in `.pr_agent.toml` at the repository root, under `[review_agent]`, using the documented `issues_user_guidelines` and `compliance_user_guidelines` keys. They tell Qodo to respect Rule 5 and to focus on verdict, export, cache, and UI-freeze correctness. When a non-protected helper documents test-only inspection hooks so tests can prove a cache stays bounded, those hooks are intentional; the instructions must not claim such hooks exist unless the code on the default branch has them.
+
+These instructions cannot waive Rule 5. Changing `.pr_agent.toml` does not remove the need for tests and a human review of the protected engine files. CODEOWNERS stays limited to those three engine files, which is also what the protected-path tests enforce.
