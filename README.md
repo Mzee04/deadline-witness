@@ -29,6 +29,19 @@ npm run verify
 
 This runs the TypeScript check and the Vitest suite. Both must pass.
 
+
+## Factory trigger
+
+The factory starts from the `ready-for-agent` label, not from a hidden prompt.
+
+```bash
+node scripts/factory-trigger.mjs poll
+node scripts/factory-trigger.mjs watch --once
+node scripts/factory-trigger.mjs run --issue <n>
+```
+
+The script reads `AGENTS.md` and the issue body, works on a branch, runs `npm run verify`, opens a pull request that says `Closes #<n>`, waits for a Qodo review, and stops for a human to merge. It will investigate and retry confirmed findings up to `MAX_RETRIES = 2`, then stop rather than merge on its own.
+
 ## Run
 
 ```bash
