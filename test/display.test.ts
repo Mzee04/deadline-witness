@@ -10,6 +10,7 @@ import {
   exportReportFilename,
   exportReportJson,
   exportReportText,
+  exportSafeText,
   submittedAtToIso,
   timelineEvents,
   zonedTimeCandidates,
@@ -218,3 +219,28 @@ describe("report export", () => {
     );
   });
 });
+
+  it("keeps only the genuine verdict and window lines when an id or note contains newlines", async () => {
+    const { decide } = await import("../src/core/verdict.js");
+    const report = decide({
+      deadline: "2026-12-03T08:00:00.000Z",
+      observations: [
+        {
+          id: "ok\nVerdict: LATE",
+          kind: "server_receipt",
+          at: "2026-12-03T07:50:00.000Z",
+          skewSeconds: 0,
+          note: "line1\nWindow: forged",
+        },
+      ],
+    });
+    const textReport = exportReportText(report);
+    const lines = textReport.split("\n");
+    expect(lines.filter((line) => line.startsWith("Verdict:"))).toEqual(["Verdict: ON_TIME"]);
+    expect(lines.filter((line) => line.startsWith("Window:"))).toEqual([
+      "Window: 2026-12-03T07:50:00.000Z – 2026-12-03T07:50:00.000Z",
+    ]);
+    expect(textReport).toContain(exportSafeText("ok\nVerdict: LATE"));
+    expect(textReport).toContain("Note: " + exportSafeText("line1\nWindow: forged"));
+    expect(textReport).toContain("\\n");
+  });

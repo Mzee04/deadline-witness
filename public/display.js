@@ -428,6 +428,16 @@ export function exportInstant(iso) {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : "invalid time";
 }
 
+/** Render a user- or engine-provided string as a single text-report line. */
+export function exportSafeText(value) {
+  return String(value ?? "")
+    .replaceAll("\\", "\\\\")
+    .replaceAll("\r", "\\r")
+    .replaceAll("\n", "\\n")
+    .replaceAll("\t", "\\t")
+    .replace(/[\u0000-\u001F\u007F]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
 /** Pretty-printed JSON of a report, with a trailing newline. */
 export function exportReportJson(report) {
   return `${JSON.stringify(report, null, 2)}\n`;
@@ -441,37 +451,37 @@ export function exportReportJson(report) {
 export function exportReportText(report) {
   const lines = [
     "DeadlineWitness report",
-    `Verdict: ${report.verdict}`,
+    `Verdict: ${exportSafeText(report.verdict)}`,
     `Deadline: ${exportInstant(report.deadline)}`,
     `Window: ${report.window ? `${exportInstant(report.window.earliest)} – ${exportInstant(report.window.latest)}` : "none"}`,
   ];
   if (report.reasons?.length) {
     lines.push("", "Reasons:");
-    for (const reason of report.reasons) lines.push(`- ${reason}`);
+    for (const reason of report.reasons) lines.push(`- ${exportSafeText(reason)}`);
   }
   if (report.observations?.length) {
     lines.push("", "Observations:");
     for (const observation of report.observations) {
-      const relation = observation.relationToSubmission ? `, ${observation.relationToSubmission}` : "";
+      const relation = observation.relationToSubmission ? `, ${exportSafeText(observation.relationToSubmission)}` : "";
       lines.push(
-        `- ${observation.id} (${observation.kind}${relation}): ${exportInstant(observation.earliest)} – ${exportInstant(observation.latest)}`,
+        `- ${exportSafeText(observation.id)} (${exportSafeText(observation.kind)}${relation}): ${exportInstant(observation.earliest)} – ${exportInstant(observation.latest)}`,
       );
-      if (observation.note) lines.push(`  Note: ${observation.note}`);
+      if (observation.note) lines.push(`  Note: ${exportSafeText(observation.note)}`);
     }
   }
   if (report.assumptions?.length) {
     lines.push("", "Assumptions:");
-    for (const line of report.assumptions) lines.push(`- ${line}`);
+    for (const line of report.assumptions) lines.push(`- ${exportSafeText(line)}`);
   }
   if (report.conflicts?.length) {
     lines.push("", "Conflicts:");
     for (const conflict of report.conflicts) {
-      lines.push(`- ${conflict.a} and ${conflict.b} cannot both be true (gap ${conflict.gapMs} ms).`);
+      lines.push(`- ${exportSafeText(conflict.a)} and ${exportSafeText(conflict.b)} cannot both be true (gap ${conflict.gapMs} ms).`);
     }
   }
   if (report.wouldSettle?.length) {
     lines.push("", "What would settle this:");
-    for (const hint of report.wouldSettle) lines.push(`- ${hint.explanation}`);
+    for (const hint of report.wouldSettle) lines.push(`- ${exportSafeText(hint.explanation)}`);
   }
   return `${lines.join("\n")}\n`;
 }
