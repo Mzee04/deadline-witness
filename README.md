@@ -47,7 +47,7 @@ Then open http://localhost:8787 or `POST /api/verdict` with a JSON case:
 }
 ```
 
-Each observation must include `id`, `kind`, `at` (an ISO-8601 instant with a real offset) and `skewSeconds` (the largest clock error you allow for that source, in seconds, from 0 up to 10 years).
+Each observation must include `id`, `kind`, `at` (an ISO-8601 instant with a real offset) and `skewSeconds` (the largest clock error you allow for that source, in seconds, from 0 up to 10 years). Instants may have at most three fractional-second digits, and `skewSeconds` must be a whole number of milliseconds, because the engine uses JavaScript `Date` precision.
 
 A clock measures a particular event. That event is not always the submission. Set `relationToSubmission` to one of:
 
@@ -61,11 +61,36 @@ The report copies each optional `note`, lists the assumptions it used, and state
 
 Optional fields:
 
-- `bound`: `exact` (the default), `not_before`, or `not_after`.
+- `bound`: `exact` (the default), `not_before`, or `not_after`. Clock error still applies in every case (see below).
 - `note`: a short label, copied into the evidence report.
 - `relationToSubmission`: required for `email_header` and `git_commit`.
 
 A case may include at most 50 observations. Larger requests are rejected.
+
+In a report, `window.earliest` or `window.latest` (and the same fields on each observation) may be `null`. That means that end of the interval is unbounded, not that the value is missing. A `not_before` observation has no latest instant; a `not_after` observation has no earliest instant.
+
+### Bounds and clock error
+
+`bound` says how the measured event relates to `at`. The clock-error bound (`skewSeconds`) still widens the closed side of the interval:
+
+- `exact` (the default): the event happened at `at`, give or take `skewSeconds`. The allowed interval is [`at` − skew, `at` + skew].
+- `not_before`: the event happened at or after `at`, but the clock may be fast, so the earliest allowed instant is `at` − skew, and there is no latest instant.
+- `not_after`: the event happened at or before `at`, but the clock may be slow, so the latest allowed instant is `at` + skew, and there is no earliest instant.
+
+Worked example. The deadline is `2026-12-03T08:00:00Z`.
+
+A server log says a request was **not after** `07:58:00Z`, and you allow 30 seconds of clock error. Skew still applies: the latest possible time is `07:58:30Z`, not `07:58:00Z`. That alone is `ON_TIME`, and `window.earliest` is `null` because the observation does not say how early the submission could have been.
+
+```json
+{
+  "deadline": "2026-12-03T08:00:00Z",
+  "observations": [
+    { "id": "log", "kind": "server_receipt", "at": "2026-12-03T07:58:00Z", "skewSeconds": 30, "bound": "not_after" }
+  ]
+}
+```
+
+A receipt that is a lower bound (`not_before`) at `08:01:00Z` with 15 seconds of skew has earliest possible time `08:00:45Z`, not `08:01:00Z`. That alone is `LATE`, and `window.latest` is `null`. If the same receipt allowed 120 seconds of skew, the earliest possible time would be `07:59:00Z`, the window would straddle the deadline, and the verdict would be `INCONCLUSIVE`.
 
 ## Repository layout
 

@@ -1,9 +1,9 @@
-import { relationOf, type Interval, type Observation } from "./types.js";
+import { relationOf, skewMilliseconds, type Interval, type Observation } from "./types.js";
 
 /** Interval of instants allowed for the measured event itself. */
 export function toObservedInterval(o: Observation): Interval {
   const t = Date.parse(o.at);
-  const s = o.skewSeconds * 1000;
+  const s = skewMilliseconds(o.skewSeconds);
   switch (o.bound) {
     case "exact":
       return { lo: t - s, hi: t + s };
@@ -39,10 +39,11 @@ export interface Conflict {
 
 /** Pairs of observations whose submission intervals do not overlap: they cannot both be true. */
 export function findConflicts(obs: Observation[]): Conflict[] {
+  const intervals = obs.map(toInterval);
   const out: Conflict[] = [];
   for (let i = 0; i < obs.length; i++) {
     for (let j = i + 1; j < obs.length; j++) {
-      const a = toInterval(obs[i]!), b = toInterval(obs[j]!);
+      const a = intervals[i]!, b = intervals[j]!;
       const gap = Math.max(a.lo, b.lo) - Math.min(a.hi, b.hi);
       if (gap > 0) out.push({ a: obs[i]!.id, b: obs[j]!.id, gapMs: gap });
     }

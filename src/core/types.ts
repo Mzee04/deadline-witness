@@ -6,10 +6,37 @@ export const MAX_OBSERVATIONS = 50;
 /** Request body limit for POST /api/verdict, in bytes. */
 export const MAX_BODY_BYTES = 32_768;
 
+/**
+ * True when `seconds` is a whole number of milliseconds (JavaScript Date precision).
+ * Uses the decimal representation so values such as 1.001 are accepted and
+ * 0.0010000005 is rejected, without a numeric tolerance.
+ */
+export function isWholeMilliseconds(seconds: number): boolean {
+  if (!Number.isFinite(seconds)) return false;
+  const text = String(seconds);
+  if (/[eE]/.test(text)) return Number.isInteger(seconds * 1000);
+  const dot = text.indexOf(".");
+  if (dot === -1) return true;
+  return text.length - dot - 1 <= 3;
+}
+
+/** Clock error in whole milliseconds. Callers must pass a value accepted by isWholeMilliseconds. */
+export function skewMilliseconds(seconds: number): number {
+  return Math.round(seconds * 1000);
+}
+
+function fractionalSecondDigits(iso: string): number {
+  const match = iso.match(/T\d{2}:\d{2}:\d{2}(?:\.(\d+))?/);
+  return match?.[1]?.length ?? 0;
+}
+
 const instant = z
   .string()
   .datetime({ offset: true })
-  .refine((s) => Number.isFinite(Date.parse(s)), { message: "Must be a real instant with a valid offset" });
+  .refine((s) => Number.isFinite(Date.parse(s)), { message: "Must be a real instant with a valid offset" })
+  .refine((s) => fractionalSecondDigits(s) <= 3, {
+    message: "Instants may have at most three fractional-second digits (millisecond precision)",
+  });
 
 /** Where a timestamp claim came from. Each kind has a different trust story. */
 export const ObservationKind = z.enum(["email_header", "screenshot_clock", "git_commit", "server_receipt", "other"]);
@@ -37,7 +64,11 @@ export const Observation = z.object({
   /** ISO-8601 instant the source claims the measured event happened at (or before/after, see `bound`). */
   at: instant,
   /** Max clock error of this source, in seconds (>= 0). Required. */
-  skewSeconds: z.number().min(0).max(MAX_SKEW_SECONDS),
+  skewSeconds: z
+    .number()
+    .min(0)
+    .max(MAX_SKEW_SECONDS)
+    .refine(isWholeMilliseconds, { message: "Clock error must be a whole number of milliseconds" }),
   /** "exact": event happened at `at` ± skew. "not_before": event happened at/after. "not_after": event happened at/before. */
   bound: z.enum(["exact", "not_before", "not_after"]).default("exact"),
   /**
