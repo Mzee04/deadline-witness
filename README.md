@@ -101,7 +101,8 @@ A receipt that is a lower bound (`not_before`) at `08:01:00Z` with 15 seconds of
 - `src/core/verdict.ts` — the verdict. This path is protected.
 - `src/api/` — Hono app (`GET /health`, `POST /api/verdict`).
 - `public/` — the structured evidence form (`index.html`) and display helpers (`display.js`).
-- `test/` — Vitest coverage for the core and the API.
+- `test/` — Vitest coverage for the core, the API, display helpers, and interval property tests.
+- `.agents/skills/interval-correctness/` — skill for running and interpreting those property tests.
 
 ## Factory instructions
 
