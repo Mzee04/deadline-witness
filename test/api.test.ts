@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { app, createApp, publicErrorBody } from "../src/api/app.js";
+import { DEMO_CASE, DEMO_EXPECTED } from "../src/core/demo-fixture.js";
 import { MAX_BODY_BYTES, MAX_SKEW_SECONDS } from "../src/core/types.js";
+import { decide } from "../src/core/verdict.js";
 
 describe("POST /api/verdict", () => {
   it("returns a report", async () => {
@@ -291,5 +293,18 @@ describe("IANA zoned clocks via the API", () => {
       }),
     });
     expect(res.status).toBe(400);
+  });
+});
+
+describe("GET /api/demo/verdict", () => {
+  it("runs the real engine on the fixed fixture", async () => {
+    const res = await app.request("/api/demo/verdict");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const report = decide(DEMO_CASE);
+    expect(body).toEqual(report);
+    expect(body.verdict).toBe(DEMO_EXPECTED.verdict);
+    expect(body.deadline).toBe(DEMO_EXPECTED.deadline);
+    expect(body.window).toEqual(DEMO_EXPECTED.window);
   });
 });

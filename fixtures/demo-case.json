@@ -1,0 +1,11 @@
+{
+  "deadline": "2026-12-03T08:00:00.000Z",
+  "observations": [
+    {
+      "id": "receipt",
+      "kind": "server_receipt",
+      "at": "2026-12-03T07:50:00.000Z",
+      "skewSeconds": 5
+    }
+  ]
+}
