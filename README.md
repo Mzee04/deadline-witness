@@ -37,6 +37,8 @@ npm run dev
 
 Then open http://localhost:8787. The page is a structured form: you choose an IANA timezone, enter the deadline and evidence as cards (source, time, clock error, bound, and the relationship to the submission), and get a plain-language verdict, the possible window, and a timeline. Raw JSON is under **Advanced** if you want to paste or edit a case directly.
 
+`GET /api/demo/verdict` runs the real engine on a fixed fixture (a server receipt at 2026-12-03T07:50:00Z with five seconds of clock error, deadline 2026-12-03T08:00:00Z) and returns that report: `ON_TIME`, window `2026-12-03T07:49:55.000Z`–`2026-12-03T07:50:05.000Z`. The fixture lives in `fixtures/`. A scheduled GitHub Actions workflow fetches the live URL and asserts those fields. The live service is the free Render instance at https://deadline-witness.onrender.com (the first request after idle can take a minute). A Checkly check can be added later.
+
 You can also `POST /api/verdict` with a JSON case:
 
 ```json
@@ -109,7 +111,7 @@ A receipt that is a lower bound (`not_before`) at `08:01:00Z` with 15 seconds of
 - `src/core/tz.ts` — convert a local time in an IANA zone to an instant, including DST.
 - `src/core/intersect.ts` — turns each observation into a time interval and finds conflicts.
 - `src/core/verdict.ts` — the verdict. This path is protected.
-- `src/api/` — Hono app (`GET /health`, `POST /api/verdict`).
+- `src/api/` — Hono app (`GET /health`, `GET /api/demo/verdict`, `POST /api/verdict`).
 - `public/` — the structured evidence form (`index.html`) and display helpers (`display.js`).
 - `test/` — Vitest coverage for the core, the API, display helpers, and interval property tests.
 - `.agents/skills/interval-correctness/` — skill for running and interpreting those property tests.

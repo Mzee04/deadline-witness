@@ -1,0 +1,48 @@
+name: demo-check
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch live demo verdict and assert window
+        env:
+          DEMO_BASE_URL: ${{ vars.DEMO_BASE_URL != '' && vars.DEMO_BASE_URL || 'https://deadline-witness.onrender.com' }}
+        run: |
+          set -euo pipefail
+          url="${DEMO_BASE_URL%/}/api/demo/verdict"
+          echo "GET $url"
+          mkdir -p /tmp/demo
+          ok=0
+          for i in 1 2 3 4 5 6 7 8; do
+            if curl -fsS --max-time 45 -o /tmp/demo/report.json "$url"; then
+              ok=1
+              break
+            fi
+            echo "attempt $i failed, retrying after a cold start..."
+            sleep 15
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "could not fetch $url"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json, sys
+          expected = json.load(open("fixtures/demo-verdict-expected.json"))
+          got = json.load(open("/tmp/demo/report.json"))
+          failures = []
+          for key in ("verdict", "deadline"):
+              if got.get(key) != expected[key]:
+                  failures.append(f"{key}: got {got.get(key)!r}, expected {expected[key]!r}")
+          if got.get("window") != expected["window"]:
+              failures.append(f"window: got {got.get('window')!r}, expected {expected['window']!r}")
+          if failures:
+              print(json.dumps(got, indent=2))
+              print("\n".join(failures), file=sys.stderr)
+              sys.exit(1)
+          print(f"ok: verdict={got['verdict']} window={got['window']['earliest']}–{got['window']['latest']}")
+          PY

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ZodError } from "zod";
 import { MAX_BODY_BYTES } from "../core/types.js";
+import { DEMO_CASE } from "../core/demo-fixture.js";
 import { decide } from "../core/verdict.js";
 
 function isJsonContentType(value: string | undefined): boolean {
@@ -22,6 +23,8 @@ export function createApp() {
   app.onError((err, c) => c.json(publicErrorBody(err), err instanceof ZodError ? 400 : 500));
 
   app.get("/health", (c) => c.json({ ok: true, service: "deadline-witness" }));
+
+  app.get("/api/demo/verdict", (c) => c.json(decide(DEMO_CASE)));
 
   app.post(
     "/api/verdict",
