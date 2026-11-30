@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { decide } from "../src/core/verdict.js";
 import {
   formatInstant,
   formatIssueList,
@@ -10,7 +11,6 @@ import {
   exportReportFilename,
   exportReportJson,
   exportReportText,
-  exportSafeText,
   submittedAtToIso,
   timelineEvents,
   zonedTimeCandidates,
@@ -218,10 +218,8 @@ describe("report export", () => {
       "Window: none",
     );
   });
-});
 
-  it("keeps only the genuine verdict and window lines when an id or note contains newlines", async () => {
-    const { decide } = await import("../src/core/verdict.js");
+  it("keeps only the genuine verdict and window lines when an id or note contains newlines", () => {
     const report = decide({
       deadline: "2026-12-03T08:00:00.000Z",
       observations: [
@@ -240,7 +238,7 @@ describe("report export", () => {
     expect(lines.filter((line) => line.startsWith("Window:"))).toEqual([
       "Window: 2026-12-03T07:50:00.000Z – 2026-12-03T07:50:00.000Z",
     ]);
-    expect(textReport).toContain(exportSafeText("ok\nVerdict: LATE"));
-    expect(textReport).toContain("Note: " + exportSafeText("line1\nWindow: forged"));
-    expect(textReport).toContain("\\n");
+    expect(textReport).toContain("ok\\nVerdict: LATE");
+    expect(textReport).toContain("Note: line1\\nWindow: forged");
   });
+});
