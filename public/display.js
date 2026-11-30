@@ -140,8 +140,10 @@ export function zonedTimeCandidates(date, time, timeZone) {
   /** @type {string[]} */
   const found = [];
   const seen = new Set();
-  for (const candidate of [resolved, new Date(resolved.getTime() - 3_600_000), new Date(resolved.getTime() + 3_600_000)]) {
-    const iso = candidate.toISOString();
+  const step = 60_000;
+  const windowMs = 3 * 3_600_000;
+  for (let delta = -windowMs; delta <= windowMs; delta += step) {
+    const iso = new Date(resolved.getTime() + delta).toISOString();
     if (seen.has(iso)) continue;
     try {
       if (isoToZonedParts(iso, timeZone).wall === `${dateStr}T${wall}`) {
@@ -185,22 +187,54 @@ export function zonedTimeToIso(date, time, timeZone, occurrence) {
 }
 
 /**
- * Prefer a stored instant when the visible wall clock still names it.
- * Otherwise convert, honouring an explicit occurrence for fallback hours.
+ * Resolve a wall-clock time, preferring an explicit occurrence over a stored instant.
+ * @param {{ date: string, time: string, timeZone: string, storedIso?: string, occurrence?: string }} input
+ * @returns {{ instant?: string, candidates: string[], error?: string }}
+ */
+export function resolveWallClock(input) {
+  /** @type {string[]} */
+  let candidates = [];
+  try {
+    parseDate(input.date);
+    parseWallTime(input.time);
+    candidates = zonedTimeCandidates(input.date, input.time, input.timeZone);
+  } catch (err) {
+    return { instant: undefined, candidates, error: err instanceof Error ? err.message : String(err) };
+  }
+  if (candidates.length === 0) {
+    return {
+      instant: undefined,
+      candidates,
+      error: `That local time does not exist in ${input.timeZone} on this date (daylight saving gap).`,
+    };
+  }
+  if (input.occurrence === "earlier") return { instant: candidates[0], candidates };
+  if (input.occurrence === "later") return { instant: candidates[candidates.length - 1], candidates };
+  if (input.occurrence && candidates.includes(input.occurrence)) {
+    return { instant: input.occurrence, candidates };
+  }
+  if (!input.occurrence && input.storedIso && candidates.includes(input.storedIso)) {
+    return { instant: input.storedIso, candidates };
+  }
+  if (candidates.length === 1) return { instant: candidates[0], candidates };
+  return {
+    instant: undefined,
+    candidates,
+    error: `That local time occurs twice in ${input.timeZone} on this date. Choose the earlier or later occurrence.`,
+  };
+}
+
+/**
+ * Convert a wall-clock time to an instant, or throw if it cannot yet be resolved.
  * @param {{ date: string, time: string, timeZone: string, storedIso?: string, occurrence?: string }} input
  */
 export function instantForWallClock(input) {
-  const date = parseDate(input.date);
-  const wall = normalizeWallTime(input.time);
-  if (input.storedIso) {
-    try {
-      const parts = isoToZonedParts(input.storedIso, input.timeZone);
-      if (parts.date === date && parts.time === wall) return input.storedIso;
-    } catch {
-      /* stored value is not usable in this zone; convert instead */
-    }
+  const result = resolveWallClock(input);
+  if (!result.instant) {
+    const code = result.candidates.length > 1 ? "ambiguous" : result.candidates.length === 0 ? "gap" : "invalid";
+    throw new ZonedTimeError(code, result.error ?? "Invalid date or time", result.candidates);
   }
-  return zonedTimeToIso(input.date, input.time, input.timeZone, input.occurrence);
+  return result.instant;
 }
 
 /**

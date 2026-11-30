@@ -95,6 +95,7 @@ import {
   formatInstant,
   formatIssueList,
   instantForWallClock,
+  resolveWallClock,
   isMissingRelation,
   isoToZonedParts,
   plainLanguageVerdict,
@@ -199,7 +200,8 @@ function showOccurrence(wrap, select, date, time, storedIso) {
     const candidates = zonedTimeCandidates(date, time, currentZone());
     if (candidates.length > 1) {
       wrap.hidden = false;
-      fillOccurrenceSelect(select, candidates, storedIso);
+      const preferred = (select.value && candidates.includes(select.value)) ? select.value : storedIso;
+      fillOccurrenceSelect(select, candidates, preferred);
       select.required = true;
       return true;
     }
@@ -337,49 +339,45 @@ function addCard(observation = {}) {
   refreshCardInstant(card);
 }
 
-function refreshCardInstant(card) {
-  const date = card.querySelector('[name="date"]').value;
-  const time = card.querySelector('[name="time"]').value;
-  const occurrence = card.querySelector('[name="occurrence"]');
-  const wrap = occurrence.parentElement.parentElement;
-  if (!date || !time) return;
-  const ambiguous = showOccurrence(wrap, occurrence, date, time, card.dataset.instant);
-  try {
-    card.dataset.instant = instantForWallClock({
-      date,
-      time,
-      timeZone: currentZone(),
-      storedIso: card.dataset.instant,
-      occurrence: occurrence.value || undefined,
-    });
-    card.querySelector('[name="date"]').setCustomValidity("");
-    card.querySelector('[name="time"]').setCustomValidity("");
-  } catch (err) {
-    if (!ambiguous) delete card.dataset.instant;
-    const message = err && err.message ? err.message : String(err);
-    card.querySelector('[name="time"]').setCustomValidity(message);
+function applyResolvedInstant(target, dateInput, timeInput, occurrence, wrap) {
+  const date = dateInput.value;
+  const time = timeInput.value;
+  if (!date || !time) {
+    delete target.dataset.instant;
+    timeInput.setCustomValidity("");
+    return;
   }
+  showOccurrence(wrap, occurrence, date, time, target.dataset.instant);
+  const result = resolveWallClock({
+    date,
+    time,
+    timeZone: currentZone(),
+    storedIso: target.dataset.instant,
+    occurrence: occurrence.value || undefined,
+  });
+  if (result.instant) {
+    target.dataset.instant = result.instant;
+    dateInput.setCustomValidity("");
+    timeInput.setCustomValidity("");
+    return;
+  }
+  delete target.dataset.instant;
+  timeInput.setCustomValidity(result.error || "Enter a valid date and time.");
+}
+
+function refreshCardInstant(card) {
+  const occurrence = card.querySelector('[name="occurrence"]');
+  applyResolvedInstant(
+    card,
+    card.querySelector('[name="date"]'),
+    card.querySelector('[name="time"]'),
+    occurrence,
+    occurrence.parentElement.parentElement,
+  );
 }
 
 function refreshDeadlineInstant() {
-  const date = deadlineDate.value;
-  const time = deadlineTime.value;
-  if (!date || !time) return;
-  const ambiguous = showOccurrence(deadlineOccurrenceWrap, deadlineOccurrence, date, time, deadlineCard.dataset.instant);
-  try {
-    deadlineCard.dataset.instant = instantForWallClock({
-      date,
-      time,
-      timeZone: currentZone(),
-      storedIso: deadlineCard.dataset.instant,
-      occurrence: deadlineOccurrence.value || undefined,
-    });
-    deadlineDate.setCustomValidity("");
-    deadlineTime.setCustomValidity("");
-  } catch (err) {
-    if (!ambiguous) delete deadlineCard.dataset.instant;
-    deadlineTime.setCustomValidity(err && err.message ? err.message : String(err));
-  }
+  applyResolvedInstant(deadlineCard, deadlineDate, deadlineTime, deadlineOccurrence, deadlineOccurrenceWrap);
 }
 
 function val(card, name) {
@@ -418,9 +416,10 @@ function caseFromForm() {
 }
 
 function formIsComplete() {
-  if (!deadlineDate.value || !deadlineTime.value) return false;
+  if (!deadlineDate.value || !deadlineTime.value || !deadlineCard.dataset.instant) return false;
   for (const card of cards.querySelectorAll(".observation")) {
     if (!val(card, "id") || !val(card, "date") || !val(card, "time") || val(card, "skewSeconds").trim() === "") return false;
+    if (!card.dataset.instant) return false;
     if (isMissingRelation(val(card, "kind"), val(card, "relationToSubmission"))) return false;
   }
   return true;

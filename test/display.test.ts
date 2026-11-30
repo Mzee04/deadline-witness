@@ -3,6 +3,7 @@ import {
   formatInstant,
   formatIssueList,
   instantForWallClock,
+  resolveWallClock,
   isMissingRelation,
   isoToZonedParts,
   plainLanguageVerdict,
@@ -69,6 +70,39 @@ describe("timezone conversion", () => {
       timeZone: "America/Los_Angeles",
       storedIso: later,
     })).toBe(later);
+  });
+
+  it("lets an explicit occurrence override a stored fallback-hour instant", () => {
+    const earlier = "2026-11-01T08:30:00.000Z";
+    const later = "2026-11-01T09:30:00.000Z";
+    const parts = isoToZonedParts(earlier, "America/Los_Angeles");
+    expect(instantForWallClock({
+      date: parts.date,
+      time: parts.time,
+      timeZone: "America/Los_Angeles",
+      storedIso: earlier,
+      occurrence: later,
+    })).toBe(later);
+  });
+
+  it("clears the instant when a new fallback hour is entered without a choice", () => {
+    const result = resolveWallClock({
+      date: "2026-11-01",
+      time: "01:30:00",
+      timeZone: "America/Los_Angeles",
+      storedIso: "2026-12-03T08:00:00.000Z",
+    });
+    expect(result.instant).toBeUndefined();
+    expect(result.candidates).toHaveLength(2);
+  });
+
+  it("requires a choice for a half-hour fallback on Australia/Lord_Howe", () => {
+    const candidates = zonedTimeCandidates("2026-04-05", "01:45:00", "Australia/Lord_Howe");
+    expect(candidates).toHaveLength(2);
+    expect(Date.parse(candidates[1]!) - Date.parse(candidates[0]!)).toBe(30 * 60 * 1000);
+    expect(() => zonedTimeToIso("2026-04-05", "01:45:00", "Australia/Lord_Howe")).toThrow(/occurs twice/i);
+    expect(zonedTimeToIso("2026-04-05", "01:45:00", "Australia/Lord_Howe", "earlier")).toBe(candidates[0]);
+    expect(zonedTimeToIso("2026-04-05", "01:45:00", "Australia/Lord_Howe", "later")).toBe(candidates[1]);
   });
 
   it("rejects empty date, time, and does not invent a historical instant", () => {
