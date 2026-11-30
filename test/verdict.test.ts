@@ -106,6 +106,33 @@ describe("decide", () => {
     ).toThrow();
   });
 
+  it("rejects an observation ID that is only whitespace", () => {
+    expect(() =>
+      decide({
+        deadline: D,
+        observations: [obs("   ", "2026-12-03T07:59:00Z", 10)],
+      }),
+    ).toThrow();
+  });
+
+  it("rejects an observation ID that is only a zero-width space", () => {
+    expect(() =>
+      decide({
+        deadline: D,
+        observations: [obs("\u200B", "2026-12-03T07:59:00Z", 10)],
+      }),
+    ).toThrow();
+  });
+
+  it("accepts an observation ID that contains internal spaces", () => {
+    const r = decide({
+      deadline: D,
+      observations: [obs("server receipt", "2026-12-03T07:50:00Z", 60)],
+    });
+    expect(r.verdict).toBe("ON_TIME");
+    expect(r.observations[0]?.id).toBe("server receipt");
+  });
+
   it("omits wouldSettle when the verdict is already decided", () => {
     const r = decide({ deadline: D, observations: [obs("s", "2026-12-03T07:50:00Z", 60)] });
     expect(r.verdict).toBe("ON_TIME");

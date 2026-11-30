@@ -47,7 +47,7 @@ Then open http://localhost:8787 or `POST /api/verdict` with a JSON case:
 }
 ```
 
-Each observation must include `id`, `kind`, `at` (an ISO-8601 instant with a real offset) and `skewSeconds` (the largest clock error you allow for that source, in seconds, from 0 up to 10 years). Instants may have at most three fractional-second digits, and `skewSeconds` must be a whole number of milliseconds, because the engine uses JavaScript `Date` precision.
+Each observation must include a unique `id` (not only whitespace), `kind`, `at` (an ISO-8601 instant with a real offset) and `skewSeconds` (the largest clock error you allow for that source, in seconds, from 0 up to 10 years). Instants may have at most three fractional-second digits, and `skewSeconds` must be a whole number of milliseconds, because the engine uses JavaScript `Date` precision.
 
 A clock measures a particular event. That event is not always the submission. Set `relationToSubmission` to one of:
 

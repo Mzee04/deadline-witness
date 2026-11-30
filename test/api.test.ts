@@ -111,6 +111,18 @@ describe("input limits and invalid instants", () => {
     expect(res.status).toBe(400);
   });
 
+  it("400 on a whitespace-only observation ID", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deadline: valid.deadline,
+        observations: [{ id: "   ", kind: "server_receipt", at: "2026-12-03T07:00:00Z", skewSeconds: 5 }],
+      }),
+    });
+    expect(res.status).toBe(400);
+  });
+
   it("400 on a clock error finer than one millisecond", async () => {
     const res = await app.request("/api/verdict", {
       method: "POST",
