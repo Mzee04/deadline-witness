@@ -67,29 +67,65 @@ function padYear(year) {
   return `${sign}${String(Math.abs(n)).padStart(4, "0")}`;
 }
 
+/** Maximum Intl.DateTimeFormat instances retained in the page cache. */
+export const FORMATTER_CACHE_MAX = 32;
+
 const formatterCache = new Map();
+let formatCallCount = 0;
+
+/** Visible cache size, for tests that prove the bound. */
+export function formatterCacheSize() {
+  return formatterCache.size;
+}
+
+/** Whether a time-zone spelling is currently in the cache, for eviction tests. */
+export function formatterCacheHas(timeZone) {
+  return formatterCache.has(timeZone);
+}
+
+/** formatToParts calls since the last reset, for tests that prove the scan stays small. */
+export function formatterFormatCount() {
+  return formatCallCount;
+}
+
+export function resetFormatterFormatCount() {
+  formatCallCount = 0;
+}
+
+function rememberFormatter(key, formatter) {
+  if (formatterCache.has(key)) formatterCache.delete(key);
+  else if (formatterCache.size >= FORMATTER_CACHE_MAX) {
+    const oldest = formatterCache.keys().next().value;
+    if (oldest !== undefined) formatterCache.delete(oldest);
+  }
+  formatterCache.set(key, formatter);
+}
 
 function formatterFor(timeZone) {
-  let formatter = formatterCache.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    });
-    formatterCache.set(timeZone, formatter);
+  const cached = formatterCache.get(timeZone);
+  if (cached) {
+    formatterCache.delete(timeZone);
+    formatterCache.set(timeZone, cached);
+    return cached;
   }
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  rememberFormatter(timeZone, formatter);
   return formatter;
 }
 
 function partsMap(formatter, date) {
   /** @type {Record<string, string>} */
   const map = {};
+  formatCallCount += 1;
   for (const part of formatter.formatToParts(date)) {
     if (part.type !== "literal") map[part.type] = part.value;
   }
@@ -169,11 +205,27 @@ export function zonedTimeCandidates(date, time, timeZone) {
   let resolved = new Date(utcGuess - timeZoneOffsetMs(new Date(utcGuess), timeZone, formatter));
   resolved = new Date(utcGuess - timeZoneOffsetMs(resolved, timeZone, formatter));
   const offsets = new Set();
-  const probeStep = 15 * 60 * 1000;
-  const probeWindow = 36 * 60 * 60 * 1000;
+  // Sparse probes around the guess, including half-hour and long offsets, instead
+  // of formatting every few minutes across a multi-hour window.
+  const probeOffsetsMs = [
+    0,
+    15 * 60 * 1000,
+    30 * 60 * 1000,
+    45 * 60 * 1000,
+    60 * 60 * 1000,
+    90 * 60 * 1000,
+    2 * 60 * 60 * 1000,
+    3 * 60 * 60 * 1000,
+    14 * 60 * 60 * 1000,
+    25 * 60 * 60 * 1000,
+    36 * 60 * 60 * 1000,
+  ];
   for (const origin of [resolved.getTime(), utcGuess]) {
-    for (let delta = -probeWindow; delta <= probeWindow; delta += probeStep) {
+    for (const delta of probeOffsetsMs) {
       offsets.add(timeZoneOffsetMs(new Date(origin + delta), timeZone, formatter));
+      if (delta !== 0) {
+        offsets.add(timeZoneOffsetMs(new Date(origin - delta), timeZone, formatter));
+      }
     }
   }
   const want = `${dateStr}T${wall}`;
