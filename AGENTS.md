@@ -39,3 +39,7 @@ Protected files are `src/core/verdict.ts`, `src/core/intersect.ts`, and `src/cor
 - **Branch ruleset `protect-main`** ([ruleset 28410267](https://github.com/Mzee04/deadline-witness/rules/28410267), enforced on `main`): changes must go through a pull request, and the GitHub Actions check named `test` must pass. Approving reviews are not required. The repository admin can bypass the ruleset in an emergency; ordinary pull-request merges still wait for `test`.
 - **CI** (`npm run verify` in this repository) fails if CODEOWNERS or this file drop a protected path.
 - **Policy** (this file, Rule 5 and the quality gate) still requires a human review before High or Medium findings are fixed by changing a protected file.
+
+## Qodo review
+
+Reviewer instructions live in `.pr_agent.toml` at the repository root, under `[review_agent]`, using the documented `issues_user_guidelines` and `compliance_user_guidelines` keys. They tell Qodo to respect Rule 5, to focus on verdict, export, cache, and UI-freeze correctness, and to treat documented test-only cache probes in non-protected helpers as intentional.
