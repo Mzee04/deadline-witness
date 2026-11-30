@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Case, MAX_OBSERVATIONS } from "../src/core/types.js";
-import { zonedClockToIso, zonedTimeCandidates, zonedTimeToIso } from "../src/core/tz.js";
+import { FORMATTER_CACHE_MAX, formatterCacheHas, formatterCacheSize, isIanaTimeZone, zonedClockToIso, zonedTimeCandidates, zonedTimeToIso } from "../src/core/tz.js";
 import { decide } from "../src/core/verdict.js";
 
 describe("zonedClockToIso", () => {
@@ -96,5 +96,43 @@ describe("Case zoned inputs", () => {
         observations: [{ id: "s", kind: "server_receipt", at: "2026-03-08T03:30:00-08:00", skewSeconds: 0 }],
       }),
     ).toThrow(/does not exist|daylight saving gap/i);
+  });
+});
+
+describe("formatterCache bound", () => {
+  it("stays at or below FORMATTER_CACHE_MAX and still formats after eviction", () => {
+    const zones = Intl.supportedValuesOf("timeZone");
+    expect(zones.length).toBeGreaterThan(FORMATTER_CACHE_MAX * 2);
+
+    // Insert the canonical names first so later distinct keys evict them.
+    expect(isIanaTimeZone("Africa/Lagos")).toBe(true);
+    expect(isIanaTimeZone("America/Los_Angeles")).toBe(true);
+
+    const others = zones.filter((zone) => zone !== "Africa/Lagos" && zone !== "America/Los_Angeles");
+    expect(others.length).toBeGreaterThan(FORMATTER_CACHE_MAX);
+
+    const spellings = [
+      "africa/lagos",
+      "AMERICA/LOS_ANGELES",
+      "america/los_angeles",
+      ...others.slice(0, FORMATTER_CACHE_MAX + 10),
+    ];
+    for (const zone of spellings) {
+      expect(isIanaTimeZone(zone)).toBe(true);
+    }
+    expect(formatterCacheSize()).toBeLessThanOrEqual(FORMATTER_CACHE_MAX);
+    expect(formatterCacheHas("Africa/Lagos")).toBe(false);
+    expect(formatterCacheHas("America/Los_Angeles")).toBe(false);
+
+    // The exact keys inserted first were pushed out of the LRU window.
+    expect(zonedClockToIso("2026-12-03T09:00:00", "Africa/Lagos")).toBe("2026-12-03T08:00:00.000Z");
+    expect(zonedClockToIso("2026-12-02T23:59:59", "America/Los_Angeles")).toBe("2026-12-03T07:59:59.000Z");
+    expect(formatterCacheSize()).toBeLessThanOrEqual(FORMATTER_CACHE_MAX);
+  });
+
+  it("does not cache an invalid time zone name", () => {
+    const before = formatterCacheSize();
+    expect(isIanaTimeZone("Not/AZone")).toBe(false);
+    expect(formatterCacheSize()).toBe(before);
   });
 });
