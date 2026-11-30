@@ -27,10 +27,24 @@ export const Observation = z.object({
 });
 export type Observation = z.infer<typeof Observation>;
 
-export const Case = z.object({
-  deadline: instant,
-  observations: z.array(Observation).min(1).max(MAX_OBSERVATIONS),
-});
+export const Case = z
+  .object({
+    deadline: instant,
+    observations: z.array(Observation).min(1).max(MAX_OBSERVATIONS),
+  })
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    for (const [index, observation] of value.observations.entries()) {
+      if (seen.has(observation.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Observation IDs must be unique",
+          path: ["observations", index, "id"],
+        });
+      }
+      seen.add(observation.id);
+    }
+  });
 export type Case = z.infer<typeof Case>;
 
 /** Closed interval of epoch milliseconds. lo may be -Infinity, hi may be +Infinity. */

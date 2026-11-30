@@ -41,6 +41,74 @@ describe("decide", () => {
     expect(r.verdict).toBe("CONTRADICTORY");
     expect(r.conflicts).toEqual([{ a: "a", b: "b", gapMs: 7_180_000 }]);
   });
+
+  it("names how tight one observation must be to settle ON_TIME", () => {
+    const r = decide({ deadline: D, observations: [obs("e", "2026-12-03T07:59:00Z", 120)] });
+    expect(r.verdict).toBe("INCONCLUSIVE");
+    const s = r.wouldSettle?.find((x) => x.proves === "ON_TIME" && x.via === "tighten");
+    expect(s?.observationId).toBe("e");
+    expect(s?.maxSkewSeconds).toBe(60);
+  });
+
+  it("suggests an extra receipt when no existing observation can be tightened to prove LATE", () => {
+    const r = decide({ deadline: D, observations: [obs("e", "2026-12-03T07:59:00Z", 120)] });
+    const s = r.wouldSettle?.find((x) => x.proves === "LATE" && x.via === "add");
+    expect(s?.kind).toBe("server_receipt");
+    expect(s?.maxSkewSeconds).toBe(0);
+    expect(s?.at).toBe("2026-12-03T08:01:00.000Z");
+    const settled = decide({
+      deadline: D,
+      observations: [
+        obs("e", "2026-12-03T07:59:00Z", 120),
+        { id: "extra", kind: "server_receipt", at: s!.at!, skewSeconds: 0 },
+      ],
+    });
+    expect(settled.verdict).toBe("LATE");
+  });
+
+  it("does not propose a LATE receipt that would contradict a window ending under 1 ms after the deadline", () => {
+    const r = decide({
+      deadline: D,
+      observations: [
+        { id: "cap", kind: "server_receipt", at: D, skewSeconds: 0.0004, bound: "not_after" },
+        { id: "open", kind: "server_receipt", at: "2026-12-03T07:59:00Z", skewSeconds: 0, bound: "not_before" },
+      ],
+    });
+    expect(r.verdict).toBe("INCONCLUSIVE");
+    const s = r.wouldSettle?.find((x) => x.proves === "LATE" && x.via === "add");
+    expect(s).toBeUndefined();
+  });
+
+  it("reports the LATE tighten limit as exclusive so a fractional skew just below it still counts", () => {
+    const r = decide({
+      deadline: D,
+      observations: [obs("lateish", "2026-12-03T08:00:02Z", 5)],
+    });
+    expect(r.verdict).toBe("INCONCLUSIVE");
+    const s = r.wouldSettle?.find((x) => x.proves === "LATE" && x.via === "tighten");
+    expect(s?.observationId).toBe("lateish");
+    expect(s?.skewMustBeLessThanSeconds).toBe(2);
+    const settled = decide({
+      deadline: D,
+      observations: [obs("lateish", "2026-12-03T08:00:02Z", 1.9995)],
+    });
+    expect(settled.verdict).toBe("LATE");
+  });
+
+  it("rejects two observations that share an ID", () => {
+    expect(() =>
+      decide({
+        deadline: D,
+        observations: [obs("dup", "2026-12-03T07:59:00Z", 10), obs("dup", "2026-12-03T08:01:00Z", 10)],
+      }),
+    ).toThrow();
+  });
+
+  it("omits wouldSettle when the verdict is already decided", () => {
+    const r = decide({ deadline: D, observations: [obs("s", "2026-12-03T07:50:00Z", 60)] });
+    expect(r.verdict).toBe("ON_TIME");
+    expect(r.wouldSettle).toBeUndefined();
+  });
   it("rejects a case with no observations", () => {
     expect(() => decide({ deadline: D, observations: [] })).toThrow();
   });
