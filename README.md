@@ -51,6 +51,15 @@ You can also `POST /api/verdict` with a JSON case:
 
 Each observation must include a unique `id` (not only whitespace), `kind`, `at` (an ISO-8601 instant with a real offset) and `skewSeconds` (the largest clock error you allow for that source, in seconds, from 0 up to 10 years). Instants may have at most three fractional-second digits, and `skewSeconds` must be a whole number of milliseconds, because the engine uses JavaScript `Date` precision.
 
+`deadline` and each observation `at` may also be a local wall clock in a named IANA time zone instead of an ISO instant with an offset:
+
+```json
+{ "clock": "2026-12-02T23:59:59", "timeZone": "America/Los_Angeles" }
+```
+
+That example is 2026-12-03T07:59:59Z (Pacific Standard Time, UTC−8). The same local time in June is UTC−7, because the engine applies the zone's daylight-saving rules. A time that falls in a spring-forward gap is rejected. If the local time occurs twice on a fallback day, add `"occurrence": "earlier"` or `"later"`.
+
+
 A clock measures a particular event. That event is not always the submission. Set `relationToSubmission` to one of:
 
 - `is_submission`: this clock is the submission itself.
@@ -96,7 +105,8 @@ A receipt that is a lower bound (`not_before`) at `08:01:00Z` with 15 seconds of
 
 ## Repository layout
 
-- `src/core/types.ts` — case and observation shapes (Zod).
+- `src/core/types.ts` — case and observation shapes (Zod), including IANA wall clocks.
+- `src/core/tz.ts` — convert a local time in an IANA zone to an instant, including DST.
 - `src/core/intersect.ts` — turns each observation into a time interval and finds conflicts.
 - `src/core/verdict.ts` — the verdict. This path is protected.
 - `src/api/` — Hono app (`GET /health`, `POST /api/verdict`).

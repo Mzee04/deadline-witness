@@ -264,3 +264,32 @@ describe("request limits and error hygiene", () => {
     expect(text).not.toMatch(/at /);
   });
 });
+
+describe("IANA zoned clocks via the API", () => {
+  it("accepts a deadline given as a local time in America/Los_Angeles", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deadline: { clock: "2026-12-02T23:59:59", timeZone: "America/Los_Angeles" },
+        observations: [{ id: "s", kind: "server_receipt", at: "2026-12-03T07:50:00Z", skewSeconds: 0 }],
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.deadline).toBe("2026-12-03T07:59:59.000Z");
+    expect(body.verdict).toBe("ON_TIME");
+  });
+
+  it("400 on a spring-forward gap", async () => {
+    const res = await app.request("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deadline: { clock: "2026-03-08T02:30:00", timeZone: "America/Los_Angeles" },
+        observations: [{ id: "s", kind: "server_receipt", at: "2026-03-08T10:00:00Z", skewSeconds: 0 }],
+      }),
+    });
+    expect(res.status).toBe(400);
+  });
+});

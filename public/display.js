@@ -53,26 +53,55 @@ export class ZonedTimeError extends Error {
  * @param {Date} date
  * @param {string} timeZone
  */
-export function timeZoneOffsetMs(date, timeZone) {
-  const truncated = new Date(Math.trunc(date.getTime() / 1000) * 1000);
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(truncated);
+/** UTC epoch without Date.UTC's 0–99 → 1900–1999 remapping. */
+export function utcMsFromParts(year, month, day, hour, minute, second, ms = 0) {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(hour, minute, second, ms);
+  return date.getTime();
+}
+
+function padYear(year) {
+  const n = Number(year);
+  const sign = n < 0 ? "-" : "";
+  return `${sign}${String(Math.abs(n)).padStart(4, "0")}`;
+}
+
+const formatterCache = new Map();
+
+function formatterFor(timeZone) {
+  let formatter = formatterCache.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+    formatterCache.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function partsMap(formatter, date) {
   /** @type {Record<string, string>} */
   const map = {};
-  for (const part of parts) {
+  for (const part of formatter.formatToParts(date)) {
     if (part.type !== "literal") map[part.type] = part.value;
   }
-  const asUtc = Date.UTC(
+  return map;
+}
+
+export function timeZoneOffsetMs(date, timeZone, formatter = formatterFor(timeZone)) {
+  const truncated = new Date(Math.trunc(date.getTime() / 1000) * 1000);
+  const map = partsMap(formatter, truncated);
+  const asUtc = utcMsFromParts(
     Number(map.year),
-    Number(map.month) - 1,
+    Number(map.month),
     Number(map.day),
     Number(map.hour),
     Number(map.minute),
@@ -126,27 +155,36 @@ export function normalizeWallTime(time) {
 export function zonedTimeCandidates(date, time, timeZone) {
   const dateStr = parseDate(date);
   const { hh, mm, ss, ms, wall } = parseWallTime(time);
-  const utcGuess = Date.UTC(
+  const utcGuess = utcMsFromParts(
     Number(dateStr.slice(0, 4)),
-    Number(dateStr.slice(5, 7)) - 1,
+    Number(dateStr.slice(5, 7)),
     Number(dateStr.slice(8, 10)),
     hh,
     mm,
     ss,
-  ) + ms;
+    ms,
+  );
   if (!Number.isFinite(utcGuess)) throw new ZonedTimeError("invalid", "Invalid date or time");
-  let resolved = new Date(utcGuess - timeZoneOffsetMs(new Date(utcGuess), timeZone));
-  resolved = new Date(utcGuess - timeZoneOffsetMs(resolved, timeZone));
+  const formatter = formatterFor(timeZone);
+  let resolved = new Date(utcGuess - timeZoneOffsetMs(new Date(utcGuess), timeZone, formatter));
+  resolved = new Date(utcGuess - timeZoneOffsetMs(resolved, timeZone, formatter));
+  const offsets = new Set();
+  const probeStep = 15 * 60 * 1000;
+  const probeWindow = 36 * 60 * 60 * 1000;
+  for (const origin of [resolved.getTime(), utcGuess]) {
+    for (let delta = -probeWindow; delta <= probeWindow; delta += probeStep) {
+      offsets.add(timeZoneOffsetMs(new Date(origin + delta), timeZone, formatter));
+    }
+  }
+  const want = `${dateStr}T${wall}`;
   /** @type {string[]} */
   const found = [];
   const seen = new Set();
-  const step = 60_000;
-  const windowMs = 3 * 3_600_000;
-  for (let delta = -windowMs; delta <= windowMs; delta += step) {
-    const iso = new Date(resolved.getTime() + delta).toISOString();
+  for (const offset of offsets) {
+    const iso = new Date(utcGuess - offset).toISOString();
     if (seen.has(iso)) continue;
     try {
-      if (isoToZonedParts(iso, timeZone).wall === `${dateStr}T${wall}`) {
+      if (isoToZonedParts(iso, timeZone, formatter).wall === want) {
         seen.add(iso);
         found.push(iso);
       }
@@ -242,30 +280,13 @@ export function instantForWallClock(input) {
  * @param {string} iso
  * @param {string} timeZone
  */
-export function isoToZonedParts(iso, timeZone) {
+export function isoToZonedParts(iso, timeZone, formatter = formatterFor(timeZone)) {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) throw new TypeError("Invalid instant");
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  /** @type {Record<string, string>} */
-  const map = {};
-  for (const part of parts) {
-    if (part.type !== "literal") map[part.type] = part.value;
-  }
+  const map = partsMap(formatter, date);
   const time = formatWall(Number(map.hour), Number(map.minute), Number(map.second), date.getMilliseconds());
-  return {
-    date: `${map.year}-${map.month}-${map.day}`,
-    time,
-    wall: `${map.year}-${map.month}-${map.day}T${time}`,
-  };
+  const day = `${padYear(map.year ?? "0")}-${map.month}-${map.day}`;
+  return { date: day, time, wall: `${day}T${time}` };
 }
 
 /**
@@ -321,6 +342,29 @@ export function formatIssueList(issues) {
  * }} report
  * @param {{ observations?: Array<{ id: string, at: string }> }} [submitted]
  */
+
+/**
+ * Normalise a submitted observation `at` (ISO instant or zoned clock) to an ISO instant.
+ * @param {unknown} at
+ * @returns {string | null}
+ */
+export function submittedAtToIso(at) {
+  if (typeof at === "string") {
+    const ms = Date.parse(at);
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  }
+  if (at && typeof at === "object" && typeof at.clock === "string" && typeof at.timeZone === "string") {
+    const sep = at.clock.indexOf("T");
+    if (sep < 0) return null;
+    try {
+      return zonedTimeToIso(at.clock.slice(0, sep), at.clock.slice(sep + 1), at.timeZone, at.occurrence);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export function timelineEvents(report, submitted) {
   /** @type {Array<{ id: string, role: string, at: string | null, label: string, sort: number }>} */
   const events = [
@@ -342,7 +386,7 @@ export function timelineEvents(report, submitted) {
       sort: report.window.latest ? Date.parse(report.window.latest) : Number.POSITIVE_INFINITY,
     });
   }
-  const measured = new Map((submitted?.observations ?? []).map((o) => [o.id, o.at]));
+  const measured = new Map((submitted?.observations ?? []).map((o) => [o.id, submittedAtToIso(o.at)]));
   for (const observation of report.observations) {
     const at = measured.get(observation.id);
     if (at) {
