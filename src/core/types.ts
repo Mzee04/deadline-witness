@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isIanaTimeZone, zonedClockToIso } from "./tz.js";
 
 /** Largest clock error we accept, in seconds: 10 years. Keeps interval ends inside Date's range. */
 export const MAX_SKEW_SECONDS = 10 * 365 * 24 * 60 * 60;
@@ -30,13 +31,39 @@ function fractionalSecondDigits(iso: string): number {
   return match?.[1]?.length ?? 0;
 }
 
-const instant = z
+const instantString = z
   .string()
   .datetime({ offset: true })
   .refine((s) => Number.isFinite(Date.parse(s)), { message: "Must be a real instant with a valid offset" })
   .refine((s) => fractionalSecondDigits(s) <= 3, {
     message: "Instants may have at most three fractional-second digits (millisecond precision)",
   });
+
+const wallClock = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?$/, "Local clock must be YYYY-MM-DDTHH:mm:ss[.sss] without an offset");
+
+export const ZonedClock = z.object({
+  clock: wallClock,
+  timeZone: z.string().refine(isIanaTimeZone, { message: "Must be a valid IANA time zone name" }),
+  /** Required when the local time occurs twice (a daylight-saving fallback). */
+  occurrence: z.enum(["earlier", "later"]).optional(),
+});
+export type ZonedClock = z.infer<typeof ZonedClock>;
+
+/** ISO instant with offset, or a local wall clock in an IANA time zone. Parsed value is always an ISO instant. */
+const instant = z.union([instantString, ZonedClock]).transform((value, ctx) => {
+  if (typeof value === "string") return value;
+  try {
+    return zonedClockToIso(value.clock, value.timeZone, value.occurrence);
+  } catch (err) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: err instanceof Error ? err.message : "Invalid zoned time",
+    });
+    return z.NEVER;
+  }
+});
 
 /** Where a timestamp claim came from. Each kind has a different trust story. */
 export const ObservationKind = z.enum(["email_header", "screenshot_clock", "git_commit", "server_receipt", "other"]);
