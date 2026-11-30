@@ -13,16 +13,39 @@ const instant = z
 
 /** Where a timestamp claim came from. Each kind has a different trust story. */
 export const ObservationKind = z.enum(["email_header", "screenshot_clock", "git_commit", "server_receipt", "other"]);
+export type ObservationKind = z.infer<typeof ObservationKind>;
+
+/**
+ * How the measured event relates to the submission being judged.
+ * - is_submission: this clock is the submission itself.
+ * - submission_at_or_before: the submission happened at or before this event.
+ * - submission_at_or_after: the submission happened at or after this event.
+ */
+export const RelationToSubmission = z.enum([
+  "is_submission",
+  "submission_at_or_before",
+  "submission_at_or_after",
+]);
+export type RelationToSubmission = z.infer<typeof RelationToSubmission>;
+
+/** Kinds that must never be treated as the submission time unless the user says so. */
+export const KINDS_REQUIRING_RELATION: readonly ObservationKind[] = ["email_header", "git_commit"];
 
 export const Observation = z.object({
   id: z.string().min(1),
   kind: ObservationKind,
-  /** ISO-8601 instant the source claims the submission happened at (or before/after, see `bound`). */
+  /** ISO-8601 instant the source claims the measured event happened at (or before/after, see `bound`). */
   at: instant,
   /** Max clock error of this source, in seconds (>= 0). Required. */
   skewSeconds: z.number().min(0).max(MAX_SKEW_SECONDS),
   /** "exact": event happened at `at` ± skew. "not_before": event happened at/after. "not_after": event happened at/before. */
   bound: z.enum(["exact", "not_before", "not_after"]).default("exact"),
+  /**
+   * Relationship of the measured event to the submission.
+   * Required for email_header and git_commit; those kinds do not default to is_submission.
+   * For other kinds, omitted means is_submission.
+   */
+  relationToSubmission: RelationToSubmission.optional(),
   note: z.string().optional(),
 });
 export type Observation = z.infer<typeof Observation>;
@@ -43,6 +66,17 @@ export const Case = z
         });
       }
       seen.add(observation.id);
+      if (
+        (KINDS_REQUIRING_RELATION as readonly string[]).includes(observation.kind) &&
+        observation.relationToSubmission === undefined
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "email_header and git_commit times are not the submission time unless you state relationToSubmission",
+          path: ["observations", index, "relationToSubmission"],
+        });
+      }
     }
   });
 export type Case = z.infer<typeof Case>;
@@ -51,4 +85,8 @@ export type Case = z.infer<typeof Case>;
 export interface Interval {
   lo: number;
   hi: number;
+}
+
+export function relationOf(o: Observation): RelationToSubmission {
+  return o.relationToSubmission ?? "is_submission";
 }

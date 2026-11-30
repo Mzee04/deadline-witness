@@ -113,3 +113,66 @@ describe("decide", () => {
     expect(() => decide({ deadline: D, observations: [] })).toThrow();
   });
 });
+
+describe("evidence assumptions", () => {
+  const D = "2026-12-03T08:00:00Z";
+
+  it("rejects an email Date header with no stated relationship to the submission", () => {
+    expect(() =>
+      decide({
+        deadline: D,
+        observations: [{ id: "email", kind: "email_header", at: "2026-12-03T07:58:00Z", skewSeconds: 120 }],
+      }),
+    ).toThrow();
+  });
+
+  it("rejects a git commit time with no stated relationship to the submission", () => {
+    expect(() =>
+      decide({
+        deadline: D,
+        observations: [{ id: "commit", kind: "git_commit", at: "2026-12-03T07:58:00Z", skewSeconds: 30 }],
+      }),
+    ).toThrow();
+  });
+
+  it("uses an email Date as an upper bound when told the submission was at or before it", () => {
+    const r = decide({
+      deadline: D,
+      observations: [
+        {
+          id: "email",
+          kind: "email_header",
+          at: "2026-12-03T07:58:00Z",
+          skewSeconds: 120,
+          relationToSubmission: "submission_at_or_before",
+          note: "Date header on the confirmation email",
+        },
+      ],
+    });
+    expect(r.observations[0]?.note).toBe("Date header on the confirmation email");
+    expect(r.observations[0]?.relationToSubmission).toBe("submission_at_or_before");
+    expect(r.window?.latest).toBe("2026-12-03T08:00:00.000Z");
+    expect(r.window?.earliest).toBeNull();
+    expect(r.verdict).toBe("ON_TIME");
+    expect(r.assumptions.some((a) => a.includes("email") && a.includes("at or after the submission"))).toBe(true);
+    expect(r.assumptions.some((a) => a.includes("depends on these stated relationships"))).toBe(true);
+  });
+
+  it("uses a git commit as a lower bound when told the submission was at or after it", () => {
+    const r = decide({
+      deadline: D,
+      observations: [
+        {
+          id: "commit",
+          kind: "git_commit",
+          at: "2026-12-03T08:05:00Z",
+          skewSeconds: 0,
+          relationToSubmission: "submission_at_or_after",
+        },
+      ],
+    });
+    expect(r.window?.earliest).toBe("2026-12-03T08:05:00.000Z");
+    expect(r.window?.latest).toBeNull();
+    expect(r.verdict).toBe("LATE");
+  });
+});
