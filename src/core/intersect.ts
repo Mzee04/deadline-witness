@@ -1,9 +1,9 @@
-import { relationOf, type Interval, type Observation } from "./types.js";
+import { relationOf, skewMilliseconds, type Interval, type Observation } from "./types.js";
 
 /** Interval of instants allowed for the measured event itself. */
 export function toObservedInterval(o: Observation): Interval {
   const t = Date.parse(o.at);
-  const s = o.skewSeconds * 1000;
+  const s = skewMilliseconds(o.skewSeconds);
   switch (o.bound) {
     case "exact":
       return { lo: t - s, hi: t + s };

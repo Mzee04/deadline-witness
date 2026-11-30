@@ -6,11 +6,23 @@ export const MAX_OBSERVATIONS = 50;
 /** Request body limit for POST /api/verdict, in bytes. */
 export const MAX_BODY_BYTES = 32_768;
 
-/** True when `seconds` is a whole number of milliseconds (JavaScript Date precision). */
+/**
+ * True when `seconds` is a whole number of milliseconds (JavaScript Date precision).
+ * Uses the decimal representation so values such as 1.001 are accepted and
+ * 0.0010000005 is rejected, without a numeric tolerance.
+ */
 export function isWholeMilliseconds(seconds: number): boolean {
   if (!Number.isFinite(seconds)) return false;
-  const ms = seconds * 1000;
-  return Math.abs(ms - Math.round(ms)) < 1e-6;
+  const text = String(seconds);
+  if (/[eE]/.test(text)) return Number.isInteger(seconds * 1000);
+  const dot = text.indexOf(".");
+  if (dot === -1) return true;
+  return text.length - dot - 1 <= 3;
+}
+
+/** Clock error in whole milliseconds. Callers must pass a value accepted by isWholeMilliseconds. */
+export function skewMilliseconds(seconds: number): number {
+  return Math.round(seconds * 1000);
 }
 
 function fractionalSecondDigits(iso: string): number {

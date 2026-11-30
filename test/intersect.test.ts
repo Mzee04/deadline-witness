@@ -28,6 +28,12 @@ describe("toInterval bounds", () => {
     const iv = toInterval(receipt("s", "2026-12-03T08:00:00Z", 2, "exact"));
     expect(iv).toEqual({ lo: t - 2000, hi: t + 2000 });
   });
+
+  it("applies a 1.001 second skew as exactly 1001 milliseconds", () => {
+    const t = Date.parse("2026-12-03T08:00:00Z");
+    const iv = toInterval(receipt("s", "2026-12-03T08:00:00Z", 1.001, "exact"));
+    expect(iv).toEqual({ lo: t - 1001, hi: t + 1001 });
+  });
 });
 
 describe("unbounded windows", () => {

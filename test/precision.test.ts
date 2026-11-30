@@ -36,6 +36,21 @@ describe("millisecond precision", () => {
     expect(() => decide({ deadline: D, observations: [receipt("s", "2026-12-03T07:58:00Z", 0.0004)] })).toThrow();
   });
 
+  it("rejects a skew just beyond a whole millisecond", () => {
+    expect(() =>
+      decide({
+        deadline: "1970-01-01T00:00:00.001Z",
+        observations: [receipt("s", "1970-01-01T00:00:00Z", 0.0010000005)],
+      }),
+    ).toThrow();
+  });
+
+  it("accepts a skew of 1.001 seconds, which is a whole number of milliseconds", () => {
+    const r = decide({ deadline: D, observations: [receipt("s", "2026-12-03T07:59:00Z", 1.001)] });
+    expect(r.verdict).toBe("ON_TIME");
+    expect(r.window?.latest).toBe("2026-12-03T07:59:01.001Z");
+  });
+
   it("accepts a clock error of one millisecond", () => {
     const r = decide({ deadline: D, observations: [receipt("s", "2026-12-03T07:59:00Z", 0.001)] });
     expect(r.verdict).toBe("ON_TIME");
