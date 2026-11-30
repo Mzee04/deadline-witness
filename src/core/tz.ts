@@ -9,23 +9,48 @@ export class ZonedTimeError extends Error {
   }
 }
 
+/** Maximum Intl.DateTimeFormat instances retained across requests. */
+export const FORMATTER_CACHE_MAX = 32;
+
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
 
-function formatterFor(timeZone: string): Intl.DateTimeFormat {
-  let formatter = formatterCache.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    });
-    formatterCache.set(timeZone, formatter);
+/** Visible cache size, for tests that prove the bound. */
+export function formatterCacheSize(): number {
+  return formatterCache.size;
+}
+
+/** Whether a time-zone spelling is currently in the cache, for eviction tests. */
+export function formatterCacheHas(timeZone: string): boolean {
+  return formatterCache.has(timeZone);
+}
+
+function rememberFormatter(key: string, formatter: Intl.DateTimeFormat): void {
+  if (formatterCache.has(key)) formatterCache.delete(key);
+  else if (formatterCache.size >= FORMATTER_CACHE_MAX) {
+    const oldest = formatterCache.keys().next().value;
+    if (oldest !== undefined) formatterCache.delete(oldest);
   }
+  formatterCache.set(key, formatter);
+}
+
+function formatterFor(timeZone: string): Intl.DateTimeFormat {
+  const cached = formatterCache.get(timeZone);
+  if (cached) {
+    formatterCache.delete(timeZone);
+    formatterCache.set(timeZone, cached);
+    return cached;
+  }
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  rememberFormatter(timeZone, formatter);
   return formatter;
 }
 
