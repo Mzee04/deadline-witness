@@ -35,7 +35,9 @@ This runs the TypeScript check and the Vitest suite. Both must pass.
 npm run dev
 ```
 
-Then open http://localhost:8787 or `POST /api/verdict` with a JSON case:
+Then open http://localhost:8787. The page is a structured form: you choose an IANA timezone, enter the deadline and evidence as cards (source, time, clock error, bound, and the relationship to the submission), and get a plain-language verdict, the possible window, and a timeline. Raw JSON is under **Advanced** if you want to paste or edit a case directly.
+
+You can also `POST /api/verdict` with a JSON case:
 
 ```json
 {
@@ -98,7 +100,7 @@ A receipt that is a lower bound (`not_before`) at `08:01:00Z` with 15 seconds of
 - `src/core/intersect.ts` — turns each observation into a time interval and finds conflicts.
 - `src/core/verdict.ts` — the verdict. This path is protected.
 - `src/api/` — Hono app (`GET /health`, `POST /api/verdict`).
-- `public/` — a small form that posts a case to the API.
+- `public/` — the structured evidence form (`index.html`) and display helpers (`display.js`).
 - `test/` — Vitest coverage for the core and the API.
 
 ## Factory instructions

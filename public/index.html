@@ -1,25 +1,597 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DeadlineWitness</title>
-<style>body{font:16px system-ui;max-width:760px;margin:2rem auto;padding:0 1rem}textarea{width:100%;height:16rem;font:13px ui-monospace,monospace}pre{background:#f4f4f4;padding:1rem;overflow:auto}</style></head>
-<body><h1>DeadlineWitness</h1><p>Was it on time? Paste a case: a deadline plus timestamp observations, each with a clock-error bound.</p>
-<textarea id="c">{
-  "deadline": "2026-12-02T23:59:59-08:00",
-  "observations": [
-    {"id":"email","kind":"email_header","at":"2026-12-03T07:58:00Z","skewSeconds":120,"relationToSubmission":"submission_at_or_before","note":"Date header on the confirmation email"},
-    {"id":"server","kind":"server_receipt","at":"2026-12-03T07:59:10Z","skewSeconds":5}
-  ]
-}</textarea>
-<p><button id="go">Check</button></p><pre id="out"></pre>
-<script>
-go.onclick=async()=>{
-  out.textContent='Checking…';
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>DeadlineWitness</title>
+  <style>
+    :root { color-scheme: light; --line: #d8d8d4; --ink: #1b1b19; --muted: #5c5c57; --bg: #f7f6f2; --card: #fff; }
+    body { font: 16px/1.45 system-ui, sans-serif; color: var(--ink); background: var(--bg); margin: 0; }
+    main { max-width: 860px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+    h1 { font-size: 1.6rem; margin: 0 0 .25rem; }
+    .lede { color: var(--muted); margin: 0 0 1.25rem; }
+    label, .label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: .25rem; }
+    input, select, textarea, button { font: inherit; }
+    input, select, textarea { border: 1px solid var(--line); border-radius: 6px; padding: .4rem .5rem; background: #fff; width: 100%; box-sizing: border-box; }
+    .row { display: grid; gap: .75rem; }
+    @media (min-width: 640px) { .row-3 { grid-template-columns: 1fr 1fr 1fr; } .row-2 { grid-template-columns: 1fr 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; margin: 0 0 .75rem; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: .75rem; margin-bottom: .75rem; }
+    .card-head h2, .card-head h3 { margin: 0; font-size: 1rem; }
+    button { border-radius: 7px; border: 1px solid var(--line); background: #fff; padding: .45rem .8rem; cursor: pointer; }
+    button.primary { background: #1b1b19; color: #fff; border-color: #1b1b19; }
+    button.danger { color: #8b1e1e; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+    .verdict { border-radius: 10px; padding: 1rem 1.1rem; margin: 0 0 1rem; border: 1px solid var(--line); }
+    .verdict.ON_TIME { background: #e8f6ec; border-color: #b7dfc2; }
+    .verdict.LATE { background: #fdecec; border-color: #f0b6b6; }
+    .verdict.INCONCLUSIVE { background: #fff6e5; border-color: #efd399; }
+    .verdict.CONTRADICTORY { background: #f3eef8; border-color: #d4c3e8; }
+    .verdict h2 { margin: 0 0 .35rem; font-size: 1.1rem; }
+    .timeline { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--line); }
+    .timeline li { position: relative; padding: 0 0 1rem 1rem; }
+    .timeline li::before { content: ""; position: absolute; left: -5px; top: .45rem; width: 8px; height: 8px; border-radius: 50%; background: #1b1b19; }
+    .timeline .deadline::before { background: #8b1e1e; }
+    .muted { color: var(--muted); }
+    pre { background: #f4f4f4; padding: 1rem; overflow: auto; border-radius: 8px; }
+    textarea#raw { width: 100%; min-height: 16rem; font: 13px ui-monospace, monospace; }
+    details.advanced { margin-top: 1.5rem; }
+    .error { color: #8b1e1e; }
+    ul.plain { padding-left: 1.2rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>DeadlineWitness</h1>
+  <p class="lede">Was it on time? Enter a deadline and timestamp evidence, each with a clock-error bound. Times are entered and shown in the timezone you choose.</p>
+
+  <div class="card">
+    <label for="tz">Display and enter times in</label>
+    <select id="tz"></select>
+  </div>
+
+  <form id="case-form">
+  <div class="card" id="deadline-card">
+    <div class="card-head"><h2>Deadline</h2></div>
+    <div class="row row-2">
+      <div>
+        <label for="deadline-date">Date</label>
+        <input id="deadline-date" type="date" required>
+      </div>
+      <div>
+        <label for="deadline-time">Time</label>
+        <input id="deadline-time" type="time" step="0.001" required>
+      </div>
+    </div>
+    <div id="deadline-occurrence-wrap" hidden>
+      <label for="deadline-occurrence">This local time occurs twice</label>
+      <select id="deadline-occurrence"></select>
+    </div>
+  </div>
+
+  <div class="card-head">
+    <h2>Evidence</h2>
+  </div>
+  <div id="cards"></div>
+  <div class="actions">
+    <button type="button" id="add">Add observation</button>
+    <button type="submit" id="check" class="primary">Check</button>
+  </div>
+  </form>
+
+  <section id="result" hidden></section>
+
+  <details class="advanced">
+    <summary>Advanced: raw JSON</summary>
+    <p class="muted">Edit the case as JSON and check it directly. Card changes overwrite this text.</p>
+    <textarea id="raw" spellcheck="false"></textarea>
+    <p class="actions"><button type="button" id="check-json">Check JSON</button></p>
+  </details>
+</main>
+<script type="module">
+import {
+  TIME_ZONES,
+  ZonedTimeError,
+  formatInstant,
+  formatIssueList,
+  instantForWallClock,
+  resolveWallClock,
+  isMissingRelation,
+  isoToZonedParts,
+  plainLanguageVerdict,
+  requiresRelation,
+  timelineEvents,
+  zonedTimeCandidates,
+} from "./display.js";
+
+const KINDS = [
+  ["email_header", "Email Date header"],
+  ["screenshot_clock", "Screenshot clock"],
+  ["git_commit", "Git commit"],
+  ["server_receipt", "Server receipt"],
+  ["other", "Other"],
+];
+const BOUNDS = [
+  ["exact", "Exact time (± clock error)"],
+  ["not_before", "Not before (at or after this time)"],
+  ["not_after", "Not after (at or before this time)"],
+];
+const RELATIONS = [
+  ["is_submission", "This clock is the submission"],
+  ["submission_at_or_before", "Submission was at or before this event"],
+  ["submission_at_or_after", "Submission was at or after this event"],
+];
+
+const SAMPLE = {
+  deadline: "2026-12-02T23:59:59-08:00",
+  observations: [
+    { id: "email", kind: "email_header", at: "2026-12-03T07:58:00Z", skewSeconds: 120, relationToSubmission: "submission_at_or_before", note: "Date header on the confirmation email" },
+    { id: "server", kind: "server_receipt", at: "2026-12-03T07:59:10Z", skewSeconds: 5 },
+  ],
+};
+
+const tz = document.getElementById("tz");
+const cards = document.getElementById("cards");
+const result = document.getElementById("result");
+const raw = document.getElementById("raw");
+const form = document.getElementById("case-form");
+const deadlineCard = document.getElementById("deadline-card");
+const deadlineDate = document.getElementById("deadline-date");
+const deadlineTime = document.getElementById("deadline-time");
+const deadlineOccurrenceWrap = document.getElementById("deadline-occurrence-wrap");
+const deadlineOccurrence = document.getElementById("deadline-occurrence");
+
+function currentZone() {
+  return tz.value || "UTC";
+}
+
+function fillTimeZones() {
+  const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zones = TIME_ZONES.includes(browser) ? TIME_ZONES : [browser, ...TIME_ZONES];
+  for (const zone of zones) {
+    const option = document.createElement("option");
+    option.value = zone;
+    option.textContent = zone === browser ? `${zone} (browser)` : zone;
+    tz.append(option);
+  }
+  tz.value = TIME_ZONES.includes("America/Los_Angeles") ? "America/Los_Angeles" : zones[0];
+}
+
+function field(labelText, control) {
+  const wrap = document.createElement("div");
+  const label = document.createElement("label");
+  label.textContent = labelText;
+  const id = control.id || (control.name && `f-${control.name}-${Math.random().toString(36).slice(2, 7)}`);
+  if (id) {
+    control.id = id;
+    label.htmlFor = id;
+  }
+  wrap.append(label, control);
+  return wrap;
+}
+
+function selectOptions(select, options, value) {
+  for (const [v, label] of options) {
+    const option = document.createElement("option");
+    option.value = v;
+    option.textContent = label;
+    select.append(option);
+  }
+  if (value) select.value = value;
+}
+
+function fillOccurrenceSelect(select, candidates, preferred) {
+  select.replaceChildren();
+  const prompt = document.createElement("option");
+  prompt.value = "";
+  prompt.textContent = "This time occurs twice — choose which";
+  select.append(prompt);
+  candidates.forEach((iso, index) => {
+    const option = document.createElement("option");
+    option.value = iso;
+    option.textContent = `${index === 0 ? "Earlier" : "Later"} occurrence (${iso})`;
+    select.append(option);
+  });
+  if (preferred && candidates.includes(preferred)) select.value = preferred;
+}
+
+function showOccurrence(wrap, select, date, time, storedIso) {
   try {
-    const r=await fetch('/api/verdict',{method:'POST',headers:{'content-type':'application/json'},body:c.value});
-    const text=await r.text();
-    try { out.textContent=JSON.stringify(JSON.parse(text),null,2); }
-    catch { out.textContent=text || ('Request failed: '+r.status); }
-  } catch (err) {
-    out.textContent='Could not reach the server: '+(err && err.message ? err.message : err);
+    const candidates = zonedTimeCandidates(date, time, currentZone());
+    if (candidates.length > 1) {
+      wrap.hidden = false;
+      const preferred = (select.value && candidates.includes(select.value)) ? select.value : storedIso;
+      fillOccurrenceSelect(select, candidates, preferred);
+      select.required = true;
+      return true;
+    }
+  } catch {
+    /* invalid wall clock is handled elsewhere */
+  }
+  wrap.hidden = true;
+  select.required = false;
+  select.replaceChildren();
+  return false;
+}
+
+function updateRelationRequirement(card) {
+  const kind = card.querySelector('[name="kind"]').value;
+  const relation = card.querySelector('[name="relationToSubmission"]');
+  const label = relation.closest("div")?.querySelector("label");
+  const needed = requiresRelation(kind);
+  relation.required = needed;
+  if (label) {
+    label.textContent = needed
+      ? "Relation to the submission (required for email and git)"
+      : "Relation to the submission";
+  }
+  const first = relation.options[0];
+  if (first && first.value === "") {
+    first.textContent = needed
+      ? "Choose how this clock relates to the submission"
+      : "Default (this clock is the submission)";
   }
 }
-</script></body></html>
+
+function setWallFromIso(dateInput, timeInput, iso) {
+  const parts = isoToZonedParts(iso, currentZone());
+  dateInput.value = parts.date;
+  timeInput.value = parts.time;
+}
+
+function addCard(observation = {}) {
+  const card = document.createElement("div");
+  card.className = "card observation";
+  const head = document.createElement("div");
+  head.className = "card-head";
+  const title = document.createElement("h3");
+  title.textContent = "Observation";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "danger";
+  remove.textContent = "Remove";
+  remove.addEventListener("click", () => {
+    card.remove();
+    syncRaw();
+  });
+  head.append(title, remove);
+
+  const id = document.createElement("input");
+  id.name = "id";
+  id.required = true;
+  id.value = observation.id ?? "";
+
+  const kind = document.createElement("select");
+  kind.name = "kind";
+  selectOptions(kind, KINDS, observation.kind ?? "server_receipt");
+
+  const date = document.createElement("input");
+  date.type = "date";
+  date.name = "date";
+  date.required = true;
+
+  const time = document.createElement("input");
+  time.type = "time";
+  time.step = "0.001";
+  time.name = "time";
+  time.required = true;
+
+  if (observation.at) {
+    card.dataset.instant = new Date(observation.at).toISOString();
+    setWallFromIso(date, time, card.dataset.instant);
+  }
+
+  const skew = document.createElement("input");
+  skew.type = "number";
+  skew.name = "skewSeconds";
+  skew.min = "0";
+  skew.step = "0.001";
+  skew.required = true;
+  if (observation.skewSeconds !== undefined) skew.value = String(observation.skewSeconds);
+
+  const bound = document.createElement("select");
+  bound.name = "bound";
+  selectOptions(bound, BOUNDS, observation.bound ?? "exact");
+
+  const relation = document.createElement("select");
+  relation.name = "relationToSubmission";
+  const empty = document.createElement("option");
+  empty.value = "";
+  relation.append(empty);
+  selectOptions(relation, RELATIONS, observation.relationToSubmission ?? "");
+
+  const note = document.createElement("input");
+  note.name = "note";
+  note.value = observation.note ?? "";
+
+  const occurrenceWrap = document.createElement("div");
+  occurrenceWrap.hidden = true;
+  const occurrence = document.createElement("select");
+  occurrence.name = "occurrence";
+  occurrenceWrap.append(field("This local time occurs twice", occurrence));
+
+  const grid = document.createElement("div");
+  grid.className = "row row-3";
+  grid.append(
+    field("ID", id),
+    field("Source", kind),
+    field("Clock error (seconds)", skew),
+    field("Date", date),
+    field("Time", time),
+    field("Bound", bound),
+  );
+  const grid2 = document.createElement("div");
+  grid2.className = "row row-2";
+  grid2.append(field("Relation to the submission", relation), field("Note (optional)", note));
+
+  card.append(head, grid, grid2, occurrenceWrap);
+  updateRelationRequirement(card);
+  kind.addEventListener("change", () => updateRelationRequirement(card));
+  const onWallClock = () => refreshCardInstant(card);
+  date.addEventListener("input", onWallClock);
+  time.addEventListener("input", onWallClock);
+  occurrence.addEventListener("change", onWallClock);
+  for (const el of card.querySelectorAll("input, select")) {
+    el.addEventListener("input", syncRaw);
+    el.addEventListener("change", syncRaw);
+  }
+  cards.append(card);
+  refreshCardInstant(card);
+}
+
+function applyResolvedInstant(target, dateInput, timeInput, occurrence, wrap) {
+  const date = dateInput.value;
+  const time = timeInput.value;
+  if (!date || !time) {
+    delete target.dataset.instant;
+    timeInput.setCustomValidity("");
+    return;
+  }
+  showOccurrence(wrap, occurrence, date, time, target.dataset.instant);
+  const result = resolveWallClock({
+    date,
+    time,
+    timeZone: currentZone(),
+    storedIso: target.dataset.instant,
+    occurrence: occurrence.value || undefined,
+  });
+  if (result.instant) {
+    target.dataset.instant = result.instant;
+    dateInput.setCustomValidity("");
+    timeInput.setCustomValidity("");
+    return;
+  }
+  delete target.dataset.instant;
+  timeInput.setCustomValidity(result.error || "Enter a valid date and time.");
+}
+
+function refreshCardInstant(card) {
+  const occurrence = card.querySelector('[name="occurrence"]');
+  applyResolvedInstant(
+    card,
+    card.querySelector('[name="date"]'),
+    card.querySelector('[name="time"]'),
+    occurrence,
+    occurrence.parentElement.parentElement,
+  );
+}
+
+function refreshDeadlineInstant() {
+  applyResolvedInstant(deadlineCard, deadlineDate, deadlineTime, deadlineOccurrence, deadlineOccurrenceWrap);
+}
+
+function val(card, name) {
+  return card.querySelector(`[name="${name}"]`).value;
+}
+
+function readCard(card) {
+  if (!card.dataset.instant) refreshCardInstant(card);
+  if (!card.dataset.instant) throw new Error("Each observation needs a valid date and time.");
+  const skewText = val(card, "skewSeconds");
+  if (skewText.trim() === "") throw new Error("Clock error is required.");
+  const observation = {
+    id: val(card, "id"),
+    kind: val(card, "kind"),
+    at: card.dataset.instant,
+    skewSeconds: Number(skewText),
+    bound: val(card, "bound"),
+  };
+  const relation = val(card, "relationToSubmission");
+  if (isMissingRelation(observation.kind, relation)) {
+    throw new Error(`Choose how ${observation.id || "this email or git"} clock relates to the submission.`);
+  }
+  if (relation) observation.relationToSubmission = relation;
+  const note = val(card, "note").trim();
+  if (note) observation.note = note;
+  return observation;
+}
+
+function caseFromForm() {
+  if (!deadlineCard.dataset.instant) refreshDeadlineInstant();
+  if (!deadlineCard.dataset.instant) throw new Error("The deadline needs a valid date and time.");
+  return {
+    deadline: deadlineCard.dataset.instant,
+    observations: [...cards.querySelectorAll(".observation")].map(readCard),
+  };
+}
+
+function formIsComplete() {
+  if (!deadlineDate.value || !deadlineTime.value || !deadlineCard.dataset.instant) return false;
+  for (const card of cards.querySelectorAll(".observation")) {
+    if (!val(card, "id") || !val(card, "date") || !val(card, "time") || val(card, "skewSeconds").trim() === "") return false;
+    if (!card.dataset.instant) return false;
+    if (isMissingRelation(val(card, "kind"), val(card, "relationToSubmission"))) return false;
+  }
+  return true;
+}
+
+function loadCase(input) {
+  const zone = currentZone();
+  deadlineCard.dataset.instant = new Date(input.deadline).toISOString();
+  setWallFromIso(deadlineDate, deadlineTime, deadlineCard.dataset.instant);
+  refreshDeadlineInstant();
+  cards.replaceChildren();
+  for (const observation of input.observations) addCard(observation);
+  syncRaw();
+}
+
+function relabelForZone() {
+  if (deadlineCard.dataset.instant) setWallFromIso(deadlineDate, deadlineTime, deadlineCard.dataset.instant);
+  for (const card of cards.querySelectorAll(".observation")) {
+    if (card.dataset.instant) {
+      setWallFromIso(card.querySelector('[name="date"]'), card.querySelector('[name="time"]'), card.dataset.instant);
+      refreshCardInstant(card);
+    }
+  }
+  refreshDeadlineInstant();
+  syncRaw();
+}
+
+function syncRaw() {
+  if (!formIsComplete()) return;
+  try {
+    raw.value = JSON.stringify(caseFromForm(), null, 2);
+  } catch {
+    /* leave the last valid JSON in place */
+  }
+}
+
+function el(name, attrs = {}, text) {
+  const node = document.createElement(name);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key === "class") node.className = value;
+    else node.setAttribute(key, value);
+  }
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function renderReport(report, submitted) {
+  result.hidden = false;
+  result.replaceChildren();
+  const banner = el("div", { class: `verdict ${report.verdict}` });
+  banner.append(el("h2", {}, report.verdict.replaceAll("_", " ")));
+  banner.append(el("p", {}, plainLanguageVerdict(report.verdict)));
+  result.append(banner);
+
+  if (report.window) {
+    const windowCard = el("div", { class: "card" });
+    windowCard.append(el("h2", {}, "Possible window"));
+    windowCard.append(el("p", {}, `Earliest: ${formatInstant(report.window.earliest, currentZone())}`));
+    windowCard.append(el("p", {}, `Latest: ${formatInstant(report.window.latest, currentZone())}`));
+    result.append(windowCard);
+  }
+
+  const timeCard = el("div", { class: "card" });
+  timeCard.append(el("h2", {}, "Timeline"));
+  const list = el("ol", { class: "timeline" });
+  for (const event of timelineEvents(report, submitted)) {
+    const item = el("li", { class: event.role });
+    item.append(el("strong", {}, event.label));
+    item.append(el("div", { class: "muted" }, formatInstant(event.at, currentZone())));
+    list.append(item);
+  }
+  timeCard.append(list);
+  result.append(timeCard);
+
+  if (report.assumptions?.length) {
+    const box = el("div", { class: "card" });
+    box.append(el("h2", {}, "Assumptions"));
+    const ul = el("ul", { class: "plain" });
+    for (const line of report.assumptions) ul.append(el("li", {}, line));
+    box.append(ul);
+    result.append(box);
+  }
+
+  if (report.conflicts?.length) {
+    const box = el("div", { class: "card" });
+    box.append(el("h2", {}, "Conflicts"));
+    const ul = el("ul", { class: "plain" });
+    for (const conflict of report.conflicts) {
+      ul.append(el("li", {}, `${conflict.a} and ${conflict.b} cannot both be true (gap ${conflict.gapMs} ms).`));
+    }
+    box.append(ul);
+    result.append(box);
+  }
+
+  if (report.wouldSettle?.length) {
+    const box = el("div", { class: "card" });
+    box.append(el("h2", {}, "What would settle this"));
+    const ul = el("ul", { class: "plain" });
+    for (const hint of report.wouldSettle) ul.append(el("li", {}, hint.explanation));
+    box.append(ul);
+    result.append(box);
+  }
+}
+
+async function submitCase(body, submitted) {
+  result.hidden = false;
+  result.replaceChildren(el("p", {}, "Checking…"));
+  try {
+    const res = await fetch("/api/verdict", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+    });
+    const text = await res.text();
+    let parsed;
+    try { parsed = JSON.parse(text); }
+    catch {
+      result.replaceChildren(el("p", { class: "error" }, text || `Request failed: ${res.status}`));
+      return;
+    }
+    if (!res.ok) {
+      const box = el("div", { class: "error" });
+      box.append(el("p", {}, parsed.error || `Request failed: ${res.status}`));
+      const lines = formatIssueList(parsed.issues);
+      if (lines.length) {
+        const ul = el("ul", { class: "plain" });
+        for (const line of lines) ul.append(el("li", {}, line));
+        box.append(ul);
+      }
+      result.replaceChildren(box);
+      return;
+    }
+    renderReport(parsed, submitted);
+    const rawOut = el("details");
+    rawOut.append(el("summary", {}, "Raw report JSON"));
+    rawOut.append(el("pre", {}, JSON.stringify(parsed, null, 2)));
+    result.append(rawOut);
+  } catch (err) {
+    result.replaceChildren(el("p", { class: "error" }, `Could not reach the server: ${err && err.message ? err.message : err}`));
+  }
+}
+
+function showClientError(err) {
+  result.hidden = false;
+  result.replaceChildren(el("p", { class: "error" }, err && err.message ? err.message : String(err)));
+}
+
+fillTimeZones();
+loadCase(SAMPLE);
+tz.addEventListener("change", relabelForZone);
+deadlineDate.addEventListener("input", () => { refreshDeadlineInstant(); syncRaw(); });
+deadlineTime.addEventListener("input", () => { refreshDeadlineInstant(); syncRaw(); });
+deadlineOccurrence.addEventListener("change", () => { refreshDeadlineInstant(); syncRaw(); });
+document.getElementById("add").addEventListener("click", () => { addCard({ id: "", kind: "server_receipt" }); syncRaw(); });
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!form.reportValidity()) return;
+  try {
+    const submitted = caseFromForm();
+    submitCase(JSON.stringify(submitted), submitted);
+  } catch (err) {
+    showClientError(err);
+  }
+});
+document.getElementById("check-json").addEventListener("click", () => {
+  try {
+    const submitted = JSON.parse(raw.value);
+    submitCase(raw.value, submitted);
+  } catch (err) {
+    showClientError(err);
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,378 @@
+/** @typedef {"ON_TIME" | "LATE" | "INCONCLUSIVE" | "CONTRADICTORY"} Verdict */
+
+export const VERDICT_COPY = {
+  ON_TIME: "On time. Every possible instant in the window is at or before the deadline.",
+  LATE: "Late. Every possible instant in the window is after the deadline.",
+  INCONCLUSIVE: "Inconclusive. The window includes times both at or before the deadline and after it.",
+  CONTRADICTORY: "Contradictory. The observations cannot all be true at once.",
+};
+
+export const TIME_ZONES = [
+  "UTC",
+  "Africa/Lagos",
+  "America/Los_Angeles",
+  "America/Denver",
+  "America/Chicago",
+  "America/New_York",
+  "Europe/London",
+  "Europe/Berlin",
+  "Asia/Kolkata",
+  "Asia/Tokyo",
+  "Australia/Sydney",
+  "Pacific/Auckland",
+];
+
+export const KINDS_REQUIRING_RELATION = ["email_header", "git_commit"];
+
+export function requiresRelation(kind) {
+  return KINDS_REQUIRING_RELATION.includes(kind);
+}
+
+export function isMissingRelation(kind, relation) {
+  return requiresRelation(kind) && (relation === undefined || relation === "");
+}
+
+export class ZonedTimeError extends Error {
+  /**
+   * @param {"gap" | "ambiguous" | "invalid"} code
+   * @param {string} message
+   * @param {string[]} [candidates]
+   */
+  constructor(code, message, candidates = []) {
+    super(message);
+    this.name = "ZonedTimeError";
+    this.code = code;
+    this.candidates = candidates;
+  }
+}
+
+/**
+ * Offset of `timeZone` at instant `date`, in milliseconds east of UTC.
+ * The offset is computed on the whole-second truncated instant so fractional
+ * seconds on the input do not leak into the offset.
+ * @param {Date} date
+ * @param {string} timeZone
+ */
+export function timeZoneOffsetMs(date, timeZone) {
+  const truncated = new Date(Math.trunc(date.getTime() / 1000) * 1000);
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(truncated);
+  /** @type {Record<string, string>} */
+  const map = {};
+  for (const part of parts) {
+    if (part.type !== "literal") map[part.type] = part.value;
+  }
+  const asUtc = Date.UTC(
+    Number(map.year),
+    Number(map.month) - 1,
+    Number(map.day),
+    Number(map.hour),
+    Number(map.minute),
+    Number(map.second),
+  );
+  return asUtc - truncated.getTime();
+}
+
+/**
+ * @param {string} time
+ * @returns {{ hh: number, mm: number, ss: number, ms: number, wall: string }}
+ */
+export function parseWallTime(time) {
+  if (typeof time !== "string" || time.trim() === "") {
+    throw new ZonedTimeError("invalid", "Time is required");
+  }
+  const match = time.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/);
+  if (!match) throw new ZonedTimeError("invalid", "Time must be HH:mm, HH:mm:ss, or HH:mm:ss.sss");
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  const ss = Number(match[3] || 0);
+  const ms = Number((match[4] || "0").padEnd(3, "0"));
+  if (hh > 23 || mm > 59 || ss > 59) throw new ZonedTimeError("invalid", "Time is out of range");
+  return { hh, mm, ss, ms, wall: formatWall(hh, mm, ss, ms) };
+}
+
+/** @param {string} date */
+export function parseDate(date) {
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new ZonedTimeError("invalid", "Date is required");
+  }
+  return date;
+}
+
+export function formatWall(hh, mm, ss, ms) {
+  const pad = (n, w = 2) => String(n).padStart(w, "0");
+  return `${pad(hh)}:${pad(mm)}:${pad(ss)}.${pad(ms, 3)}`;
+}
+
+export function normalizeWallTime(time) {
+  return parseWallTime(time).wall;
+}
+
+/**
+ * Instants that correspond to this wall-clock time in `timeZone`.
+ * @param {string} date
+ * @param {string} time
+ * @param {string} timeZone
+ * @returns {string[]}
+ */
+export function zonedTimeCandidates(date, time, timeZone) {
+  const dateStr = parseDate(date);
+  const { hh, mm, ss, ms, wall } = parseWallTime(time);
+  const utcGuess = Date.UTC(
+    Number(dateStr.slice(0, 4)),
+    Number(dateStr.slice(5, 7)) - 1,
+    Number(dateStr.slice(8, 10)),
+    hh,
+    mm,
+    ss,
+  ) + ms;
+  if (!Number.isFinite(utcGuess)) throw new ZonedTimeError("invalid", "Invalid date or time");
+  let resolved = new Date(utcGuess - timeZoneOffsetMs(new Date(utcGuess), timeZone));
+  resolved = new Date(utcGuess - timeZoneOffsetMs(resolved, timeZone));
+  /** @type {string[]} */
+  const found = [];
+  const seen = new Set();
+  const step = 60_000;
+  const windowMs = 3 * 3_600_000;
+  for (let delta = -windowMs; delta <= windowMs; delta += step) {
+    const iso = new Date(resolved.getTime() + delta).toISOString();
+    if (seen.has(iso)) continue;
+    try {
+      if (isoToZonedParts(iso, timeZone).wall === `${dateStr}T${wall}`) {
+        seen.add(iso);
+        found.push(iso);
+      }
+    } catch {
+      /* skip instants that cannot be formatted in this zone */
+    }
+  }
+  found.sort();
+  return found;
+}
+
+/**
+ * Convert a wall-clock date and time in an IANA time zone to an ISO instant.
+ * `time` may be `HH:mm`, `HH:mm:ss`, or `HH:mm:ss.sss`.
+ * For a repeated (fallback) hour, pass `occurrence`: `"earlier"`, `"later"`, or a candidate ISO string.
+ * @param {string} date
+ * @param {string} time
+ * @param {string} timeZone
+ * @param {string} [occurrence]
+ */
+export function zonedTimeToIso(date, time, timeZone, occurrence) {
+  const found = zonedTimeCandidates(date, time, timeZone);
+  if (found.length === 0) {
+    throw new ZonedTimeError(
+      "gap",
+      `That local time does not exist in ${timeZone} on this date (daylight saving gap).`,
+    );
+  }
+  if (found.length === 1) return found[0];
+  if (occurrence === "earlier") return found[0];
+  if (occurrence === "later") return found[found.length - 1];
+  if (occurrence && found.includes(occurrence)) return occurrence;
+  throw new ZonedTimeError(
+    "ambiguous",
+    `That local time occurs twice in ${timeZone} on this date. Choose the earlier or later occurrence.`,
+    found,
+  );
+}
+
+/**
+ * Resolve a wall-clock time, preferring an explicit occurrence over a stored instant.
+ * @param {{ date: string, time: string, timeZone: string, storedIso?: string, occurrence?: string }} input
+ * @returns {{ instant?: string, candidates: string[], error?: string }}
+ */
+export function resolveWallClock(input) {
+  /** @type {string[]} */
+  let candidates = [];
+  try {
+    parseDate(input.date);
+    parseWallTime(input.time);
+    candidates = zonedTimeCandidates(input.date, input.time, input.timeZone);
+  } catch (err) {
+    return { instant: undefined, candidates, error: err instanceof Error ? err.message : String(err) };
+  }
+  if (candidates.length === 0) {
+    return {
+      instant: undefined,
+      candidates,
+      error: `That local time does not exist in ${input.timeZone} on this date (daylight saving gap).`,
+    };
+  }
+  if (input.occurrence === "earlier") return { instant: candidates[0], candidates };
+  if (input.occurrence === "later") return { instant: candidates[candidates.length - 1], candidates };
+  if (input.occurrence && candidates.includes(input.occurrence)) {
+    return { instant: input.occurrence, candidates };
+  }
+  if (!input.occurrence && input.storedIso && candidates.includes(input.storedIso)) {
+    return { instant: input.storedIso, candidates };
+  }
+  if (candidates.length === 1) return { instant: candidates[0], candidates };
+  return {
+    instant: undefined,
+    candidates,
+    error: `That local time occurs twice in ${input.timeZone} on this date. Choose the earlier or later occurrence.`,
+  };
+}
+
+/**
+ * Convert a wall-clock time to an instant, or throw if it cannot yet be resolved.
+ * @param {{ date: string, time: string, timeZone: string, storedIso?: string, occurrence?: string }} input
+ */
+export function instantForWallClock(input) {
+  const result = resolveWallClock(input);
+  if (!result.instant) {
+    const code = result.candidates.length > 1 ? "ambiguous" : result.candidates.length === 0 ? "gap" : "invalid";
+    throw new ZonedTimeError(code, result.error ?? "Invalid date or time", result.candidates);
+  }
+  return result.instant;
+}
+
+/**
+ * Split an instant into a YYYY-MM-DD date and HH:mm:ss.sss time in `timeZone`.
+ * @param {string} iso
+ * @param {string} timeZone
+ */
+export function isoToZonedParts(iso, timeZone) {
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) throw new TypeError("Invalid instant");
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  /** @type {Record<string, string>} */
+  const map = {};
+  for (const part of parts) {
+    if (part.type !== "literal") map[part.type] = part.value;
+  }
+  const time = formatWall(Number(map.hour), Number(map.minute), Number(map.second), date.getMilliseconds());
+  return {
+    date: `${map.year}-${map.month}-${map.day}`,
+    time,
+    wall: `${map.year}-${map.month}-${map.day}T${time}`,
+  };
+}
+
+/**
+ * @param {string | null} iso
+ * @param {string} timeZone
+ */
+export function formatInstant(iso, timeZone) {
+  if (iso === null) return "unbounded";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "invalid time";
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      year: "numeric",
+      month: "short",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      fractionalSecondDigits: 3,
+      hourCycle: "h23",
+      timeZoneName: "shortOffset",
+    }).format(new Date(ms));
+  } catch {
+    return iso;
+  }
+}
+
+/**
+ * @param {Verdict} verdict
+ */
+export function plainLanguageVerdict(verdict) {
+  return VERDICT_COPY[verdict] ?? "Unknown verdict.";
+}
+
+/**
+ * @param {unknown} issues
+ */
+export function formatIssueList(issues) {
+  if (!Array.isArray(issues)) return [];
+  return issues.map((issue) => {
+    const path = Array.isArray(issue?.path) ? issue.path.filter((p) => p !== undefined && p !== "").join(".") : "";
+    const message = typeof issue?.message === "string" ? issue.message : "Invalid value";
+    return path ? `${path}: ${message}` : message;
+  });
+}
+
+/**
+ * @param {{
+ *   deadline: string,
+ *   window: { earliest: string | null, latest: string | null } | null,
+ *   observations: Array<{ id: string, earliest: string | null, latest: string | null }>,
+ * }} report
+ * @param {{ observations?: Array<{ id: string, at: string }> }} [submitted]
+ */
+export function timelineEvents(report, submitted) {
+  /** @type {Array<{ id: string, role: string, at: string | null, label: string, sort: number }>} */
+  const events = [
+    { id: "deadline", role: "deadline", at: new Date(report.deadline).toISOString(), label: "Deadline", sort: Date.parse(report.deadline) },
+  ];
+  if (report.window) {
+    events.push({
+      id: "window-start",
+      role: "window-start",
+      at: report.window.earliest,
+      label: "Earliest possible submission",
+      sort: report.window.earliest ? Date.parse(report.window.earliest) : Number.NEGATIVE_INFINITY,
+    });
+    events.push({
+      id: "window-end",
+      role: "window-end",
+      at: report.window.latest,
+      label: "Latest possible submission",
+      sort: report.window.latest ? Date.parse(report.window.latest) : Number.POSITIVE_INFINITY,
+    });
+  }
+  const measured = new Map((submitted?.observations ?? []).map((o) => [o.id, o.at]));
+  for (const observation of report.observations) {
+    const at = measured.get(observation.id);
+    if (at) {
+      events.push({
+        id: `${observation.id}-measured`,
+        role: "observation",
+        at,
+        label: `Observation ${observation.id} (measured event)`,
+        sort: Date.parse(at),
+      });
+    }
+    if (observation.earliest) {
+      events.push({
+        id: `${observation.id}-earliest`,
+        role: "bound",
+        at: observation.earliest,
+        label: `Observation ${observation.id} earliest submission`,
+        sort: Date.parse(observation.earliest),
+      });
+    }
+    if (observation.latest) {
+      events.push({
+        id: `${observation.id}-latest`,
+        role: "bound",
+        at: observation.latest,
+        label: `Observation ${observation.id} latest submission`,
+        sort: Date.parse(observation.latest),
+      });
+    }
+  }
+  events.sort((a, b) => a.sort - b.sort || a.id.localeCompare(b.id));
+  return events.map(({ sort: _sort, ...event }) => event);
+}
